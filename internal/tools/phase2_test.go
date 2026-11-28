@@ -976,3 +976,32 @@ func TestACancelledScreenshotWritesNothing(t *testing.T) {
 		t.Errorf("a cancelled screenshot wrote %v", shots)
 	}
 }
+
+// A screencast_start whose call ends before Chrome answers — a cancellation
+// here — has still written the start to Chrome, so it stops the recording it
+// may have begun: with the state gone, nothing would collect the frames and
+// no tool could stop it.
+func TestACancelledScreencastStartStopsChrome(t *testing.T) {
+	f := newFakeChrome(t, "about:blank")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f.overrides["Page.startScreencast"] = func(string, map[string]any) (any, string) {
+		cancel()                          // the caller gives up while the start is in flight
+		time.Sleep(50 * time.Millisecond) // and the answer comes after that
+		return map[string]any{}, ""
+	}
+	ws := t.TempDir()
+	if resolved, err := filepath.EvalSymlinks(ws); err == nil {
+		ws = resolved
+	}
+	m := newTestManager(t, Config{}, f)
+	if _, err := m.screencastStart(ctx, json.RawMessage(`{"work_dir":`+quote(ws)+`,"maxDurationMs":60000}`)); !errors.Is(err, context.Canceled) {
+		t.Fatalf("screencast_start = %v, want the cancellation", err)
+	}
+	waitUntil(t, "the stop sent", func() bool { return len(f.callsOf("Page.stopScreencast")) == 1 })
+	m.col.mu.Lock()
+	defer m.col.mu.Unlock()
+	if sc := m.col.screencasts["sess-T1"]; sc != nil {
+		t.Errorf("the recording state was kept: %+v", sc)
+	}
+}

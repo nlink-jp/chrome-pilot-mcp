@@ -194,7 +194,18 @@ func (m *Manager) screencastStart(ctx context.Context, raw json.RawMessage) (any
 	if err != nil {
 		m.col.mu.Lock()
 		delete(m.col.screencasts, p.sessionID)
+		if state.stopTimer != nil {
+			state.stopTimer.Stop()
+		}
 		m.col.mu.Unlock()
+		// The start was written to Chrome whatever became of the call — a
+		// cancellation or a time limit only abandons the wait for its answer
+		// — so Chrome may be recording. With the state gone nothing would
+		// collect its frames and no tool could stop it: stop it here, apart
+		// from the call's cancellation (server-migration §5).
+		stopCtx, stopCancel := context.WithTimeout(context.WithoutCancel(ctx), defaultCallTimeout)
+		_ = m.client.Call(stopCtx, p.sessionID, "Page.stopScreencast", nil, nil)
+		stopCancel()
 		_ = root.Close()
 		return nil, err
 	}
