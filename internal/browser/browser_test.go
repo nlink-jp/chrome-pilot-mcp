@@ -2,11 +2,15 @@ package browser
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestBuildArgs(t *testing.T) {
@@ -134,5 +138,64 @@ func TestAttachViaJSONVersion(t *testing.T) {
 func TestAttachBadEndpoint(t *testing.T) {
 	if _, err := Attach(context.Background(), "not an endpoint"); err == nil {
 		t.Errorf("garbage endpoint should error")
+	}
+}
+
+// fakeChrome is an executable that prints the DevTools line Chrome prints
+// and then stays up, as Chrome does, appending a line to beat while it runs:
+// a process that was killed stops beating, even before anyone reaps it.
+func fakeChrome(t *testing.T) (exe, beat string) {
+	t.Helper()
+	dir := t.TempDir()
+	exe, beat = filepath.Join(dir, "fake-chrome"), filepath.Join(dir, "beat")
+	script := "#!/bin/sh\necho 'DevTools listening on ws://127.0.0.1:9/devtools/browser/x' >&2\n" +
+		"while :; do echo . >> '" + beat + "'; sleep 0.05; done\n"
+	if err := os.WriteFile(exe, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return exe, beat
+}
+
+func beats(t *testing.T, beat string) int {
+	t.Helper()
+	b, _ := os.ReadFile(beat)
+	return len(b)
+}
+
+// A launched Chrome outlives the ctx of the call that launched it: the
+// protocol layer cancels a call's ctx when the call returns, and Chrome must
+// still be there for the next one. Close is what ends it.
+func TestALaunchedChromeOutlivesTheLaunchingCtx(t *testing.T) {
+	exe, beat := fakeChrome(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	br, err := Launch(ctx, Options{ExecutablePath: exe})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer br.Close()
+	cancel() // the launching call returns
+	time.Sleep(200 * time.Millisecond)
+	before := beats(t, beat)
+	time.Sleep(400 * time.Millisecond)
+	if after := beats(t, beat); after <= before {
+		t.Fatalf("Chrome stopped with the launching call's ctx (%d beats, then %d)", before, after)
+	}
+}
+
+// The wait for the endpoint is still bounded by the call's ctx, and a
+// cancelled launch leaves no process behind.
+func TestACancelledLaunchStopsWaitingAndKillsChrome(t *testing.T) {
+	exe := filepath.Join(t.TempDir(), "silent-chrome")
+	if err := os.WriteFile(exe, []byte("#!/bin/sh\nexec sleep 30\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if _, err := Launch(ctx, Options{ExecutablePath: exe}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Launch = %v, want the ctx's error", err)
+	}
+	if time.Since(start) > 5*time.Second {
+		t.Errorf("a cancelled launch waited %s", time.Since(start))
 	}
 }

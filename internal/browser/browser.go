@@ -96,7 +96,12 @@ func Launch(ctx context.Context, opts Options) (*Browser, error) {
 	}
 
 	args := buildArgs(userDataDir, opts.Headless)
-	cmd := exec.CommandContext(ctx, exe, args...)
+	// Chrome outlives the call that launched it: its end is Close, called
+	// when the server shuts down. ctx bounds only the wait for the endpoint
+	// below. With exec.CommandContext the call's ctx would kill Chrome as
+	// soon as that call ended — which, once the protocol layer cancels each
+	// call's ctx when it returns, is the first call (server-migration §5).
+	cmd := exec.Command(exe, args...)
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		return nil, fmt.Errorf("browser: stderr pipe: %w", err)
