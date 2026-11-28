@@ -52,7 +52,10 @@
   protocol layer cancels when the call returns; it now lives until the server
   closes it.
 - A cancelled `screencast_stop` or `take_screenshot` could still write its
-  file; neither writes once cancelled, and the stop always reaches Chrome.
+  file; neither writes once cancelled.
+- A `screencast_start` whose call failed after the start reached Chrome — a
+  cancellation or its time limit — dropped the recording's state while Chrome
+  went on recording, with nothing to stop it; it now stops the recording.
 
 ## [0.10.2] - 2026-11-04
 

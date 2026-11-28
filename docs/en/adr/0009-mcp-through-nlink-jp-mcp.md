@@ -44,11 +44,14 @@ repository:
 6. **Cancellation (policy §5)**: `notifications/cancelled` cancels the call's ctx, which ends the CDP call in flight;
    the module sends no answer for the cancelled call. What outlives a call keeps its own lifetime: the launched Chrome
    (see the defects), the screencast's frame acknowledgements and the request guard's decisions, which already ran
-   on their own bounded contexts. `screencast_stop` sends `Page.stopScreencast` apart from the call's cancellation
-   (the recording state is already taken, and Chrome would go on sending frames nothing collects), and it and
-   `take_screenshot` check the ctx before writing their file, so a cancelled call writes none. Their tests pin the
-   outcome; the windows these checks close — after the state is taken, after the capture returns — are too short to
-   aim a test at, and the tests pass before the change too.
+   on their own bounded contexts. A CDP call writes its message before it waits for the answer, so a cancelled call
+   still reaches Chrome; only the wait is abandoned. `screencast_start` whose call fails — cancelled, or past its
+   time limit — has therefore written the start, so it now stops the timer and sends `Page.stopScreencast` apart
+   from the cancellation: with the state gone, nothing would collect the frames and no tool could stop it (a test
+   fails without this). `screencast_stop` waits for its stop's answer apart from the cancellation too, and it and
+   `take_screenshot` check the ctx before writing their file, so a cancelled call writes none. Those two tests pin
+   the outcome; the windows the checks close — after the state is taken, after the capture returns — are too short
+   to aim a test at, and the tests pass before the change too.
 7. **Dependency**: `github.com/nlink-jp/mcp` is added — an nlink-jp module, standard library only, as the dependency
    rule requires.
 8. **Version**: minor (v0.11.0).
