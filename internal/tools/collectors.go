@@ -74,6 +74,10 @@ type screencastFrame struct {
 }
 
 type screencastState struct {
+	// stopping is set while Chrome is being told to stop: the state stays
+	// registered until the stop is sent, so no new start on the page can
+	// begin in between and be halted by this stop.
+	stopping bool
 	// active means the recording exists and screencast_stop can end it.
 	active bool
 	// collecting means frames are still being accepted. A limit stops

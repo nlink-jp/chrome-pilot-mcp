@@ -128,7 +128,7 @@ func (m *Manager) screencastStart(ctx context.Context, raw json.RawMessage) (any
 	}
 
 	m.col.mu.Lock()
-	if sc := m.col.screencasts[p.sessionID]; sc != nil && sc.active {
+	if sc := m.col.screencasts[p.sessionID]; sc != nil && (sc.active || sc.stopping) {
 		m.col.mu.Unlock()
 		_ = root.Close()
 		return nil, toolerr.New(toolerr.CodeInvalidArguments, "a screencast is already recording on this page; call screencast_stop first")
@@ -193,11 +193,12 @@ func (m *Manager) screencastStart(ctx context.Context, raw json.RawMessage) (any
 	}, nil)
 	if err != nil {
 		m.col.mu.Lock()
-		delete(m.col.screencasts, p.sessionID)
+		state.active, state.collecting, state.stopping = false, false, true
 		if state.stopTimer != nil {
 			state.stopTimer.Stop()
 		}
 		m.col.mu.Unlock()
+		defer m.forgetScreencast(p.sessionID, state)
 		// The start was written to Chrome whatever became of the call — a
 		// cancellation or a time limit only abandons the wait for its answer
 		// — so Chrome may be recording. With the state gone nothing would
@@ -210,6 +211,16 @@ func (m *Manager) screencastStart(ctx context.Context, raw json.RawMessage) (any
 		return nil, err
 	}
 	return map[string]any{"recording": true, "maxWidth": maxWidth, "everyNthFrame": nth}, nil
+}
+
+// forgetScreencast removes sc from the page's registration, unless a newer
+// recording took its place.
+func (m *Manager) forgetScreencast(sessionID string, sc *screencastState) {
+	m.col.mu.Lock()
+	defer m.col.mu.Unlock()
+	if m.col.screencasts[sessionID] == sc {
+		delete(m.col.screencasts, sessionID)
+	}
 }
 
 func (m *Manager) screencastStop(ctx context.Context, raw json.RawMessage) (any, error) {
@@ -239,8 +250,11 @@ func (m *Manager) screencastStop(ctx context.Context, raw json.RawMessage) (any,
 	outRel := sc.outRel
 	wsRoot := sc.workDir
 	root := sc.root
-	delete(m.col.screencasts, p.sessionID)
+	sc.stopping = true
 	m.col.mu.Unlock()
+	// The state stays registered, stopping, until this call is done, so a
+	// new start on the page cannot begin before the stop is sent.
+	defer m.forgetScreencast(p.sessionID, sc)
 	defer func() { _ = root.Close() }()
 
 	// The recording state is gone already, so Chrome is told to stop even if

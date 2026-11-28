@@ -1005,3 +1005,34 @@ func TestACancelledScreencastStartStopsChrome(t *testing.T) {
 		t.Errorf("the recording state was kept: %+v", sc)
 	}
 }
+
+// While a recording is being stopped, a new screencast_start on the page is
+// refused: the stop in flight would otherwise halt the new recording in
+// Chrome while its state stayed active.
+func TestAStartWhileTheStopIsSentIsRefused(t *testing.T) {
+	f := newFakeChrome(t, "about:blank")
+	ws := t.TempDir()
+	if resolved, err := filepath.EvalSymlinks(ws); err == nil {
+		ws = resolved
+	}
+	var m *Manager
+	startErr := make(chan error, 1)
+	f.overrides["Page.stopScreencast"] = func(string, map[string]any) (any, string) {
+		_, err := m.screencastStart(context.Background(), json.RawMessage(`{"work_dir":`+quote(ws)+`}`))
+		startErr <- err
+		return map[string]any{}, ""
+	}
+	m = newTestManager(t, Config{}, f)
+	if _, err := callTool(t, m.screencastStart, `{"work_dir":`+quote(ws)+`}`); err != nil {
+		t.Fatalf("screencast_start: %v", err)
+	}
+	_, _ = callTool(t, m.screencastStop, `{}`) // no frames: not_active, after the stop is sent
+	select {
+	case err := <-startErr:
+		if err == nil {
+			t.Error("a start during the stop was accepted")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the stop was never sent")
+	}
+}
