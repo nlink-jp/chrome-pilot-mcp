@@ -232,9 +232,17 @@ func (m *Manager) screencastStop(ctx context.Context, raw json.RawMessage) (any,
 	m.col.mu.Unlock()
 	defer func() { _ = root.Close() }()
 
-	callCtx, cancel := context.WithTimeout(ctx, defaultCallTimeout)
+	// The recording state is gone already, so Chrome is told to stop even if
+	// this call was cancelled: otherwise it would go on sending frames
+	// nothing collects.
+	callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultCallTimeout)
 	defer cancel()
 	if err := m.client.Call(callCtx, p.sessionID, "Page.stopScreencast", nil, nil); err != nil {
+		return nil, err
+	}
+	// A cancelled stop writes no GIF: the caller is no longer waiting for the
+	// file (server-migration §5).
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if len(frames) == 0 {

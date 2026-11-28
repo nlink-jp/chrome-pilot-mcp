@@ -153,6 +153,11 @@ func (m *Manager) takeScreenshot(ctx context.Context, raw json.RawMessage) (any,
 		return nil, toolerr.Newf(toolerr.CodeWorkspaceFailed, "open work_dir: %v", err)
 	}
 	defer func() { _ = root.Close() }()
+	// A cancelled call writes no screenshot: the caller is no longer waiting
+	// for the file (server-migration §5).
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if err := writeUnder(root, rel, m.resolver(), func(w io.Writer) error { _, err := w.Write(img); return err }); err != nil {
 		return nil, writeFailure(err, "write screenshot")
 	}

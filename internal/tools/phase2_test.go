@@ -2,7 +2,9 @@ package tools
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -903,5 +905,74 @@ func TestScreencastRejectsNonGIFPath(t *testing.T) {
 	var te *toolerr.Error
 	if !errors.As(err, &te) || te.Code != toolerr.CodeInvalidArguments {
 		t.Fatalf("want invalid_arguments for .webm, got %v", err)
+	}
+}
+
+// A screencast_stop cancelled while Chrome is told to stop still sends the
+// stop and writes no GIF (server-migration §5). The stop now runs apart from
+// the call's cancellation, so a cancellation arriving after the recording
+// state was taken still reaches Chrome; that window, and the one between the
+// stop and the write, are too short to aim a test at, so this pins the
+// outcome rather than the window.
+func TestACancelledScreencastStopStopsChromeAndWritesNoGIF(t *testing.T) {
+	f := newFakeChrome(t, "about:blank")
+	// Set before the manager starts reading the overrides.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f.overrides["Page.stopScreencast"] = func(string, map[string]any) (any, string) {
+		cancel() // the caller gives up while the stop is in flight
+		return map[string]any{}, ""
+	}
+	ws := t.TempDir()
+	if resolved, err := filepath.EvalSymlinks(ws); err == nil {
+		ws = resolved
+	}
+	m := newTestManager(t, Config{}, f)
+	if _, err := callTool(t, m.screencastStart, `{"work_dir":`+quote(ws)+`}`); err != nil {
+		t.Fatalf("screencast_start: %v", err)
+	}
+	f.emit("sess-T1", "Page.screencastFrame", map[string]any{
+		"data": base64.StdEncoding.EncodeToString(encodeTestJPEG(t, 20, 10, color.RGBA{255, 0, 0, 255})), "sessionId": 1,
+		"metadata": map[string]any{"timestamp": 100.0},
+	})
+	waitUntil(t, "frame stored", func() bool {
+		m.col.mu.Lock()
+		defer m.col.mu.Unlock()
+		sc := m.col.screencasts["sess-T1"]
+		return sc != nil && len(sc.frames) == 1
+	})
+	if _, err := m.screencastStop(ctx, json.RawMessage(`{}`)); !errors.Is(err, context.Canceled) {
+		t.Fatalf("screencast_stop = %v, want the cancellation", err)
+	}
+	if n := len(f.callsOf("Page.stopScreencast")); n != 1 {
+		t.Errorf("Page.stopScreencast sent %d times, want 1", n)
+	}
+	if gifs, _ := filepath.Glob(filepath.Join(ws, "screencasts", "*.gif")); len(gifs) != 0 {
+		t.Errorf("a cancelled stop wrote %v", gifs)
+	}
+}
+
+// A take_screenshot cancelled while Chrome captures writes no file. (The CDP
+// call already returns the cancellation here; the check before the write
+// covers a cancellation arriving after the capture returned, a window too
+// short to aim a test at.)
+func TestACancelledScreenshotWritesNothing(t *testing.T) {
+	f := newFakeChrome(t, "https://example.com/")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f.overrides["Page.captureScreenshot"] = func(string, map[string]any) (any, string) {
+		cancel()
+		return map[string]any{"data": base64.StdEncoding.EncodeToString([]byte("PNG"))}, ""
+	}
+	ws := t.TempDir()
+	if resolved, err := filepath.EvalSymlinks(ws); err == nil {
+		ws = resolved
+	}
+	m := newTestManager(t, Config{}, f)
+	if _, err := m.takeScreenshot(ctx, json.RawMessage(`{"work_dir":`+quote(ws)+`}`)); !errors.Is(err, context.Canceled) {
+		t.Fatalf("take_screenshot = %v, want the cancellation", err)
+	}
+	if shots, _ := filepath.Glob(filepath.Join(ws, "screenshots", "*")); len(shots) != 0 {
+		t.Errorf("a cancelled screenshot wrote %v", shots)
 	}
 }
