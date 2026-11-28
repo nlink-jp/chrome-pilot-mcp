@@ -2,13 +2,17 @@ package cmd
 
 import (
 	"bytes"
-	"encoding/json"
+	"context"
 	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/nlink-jp/mcp"
+	"github.com/nlink-jp/mcp/client"
 
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/tools"
 )
@@ -37,55 +41,73 @@ func TestVersionFlagAndSubcommandAgree(t *testing.T) {
 	}
 }
 
-// TestServeListsTools drives the default serve path end-to-end over
-// in-memory stdio: initialize must answer with the server identity, and
-// tools/list must include the registered tools. No browser is launched —
-// the connection is lazy, so this runs without Chrome.
-func TestServeListsTools(t *testing.T) {
-	stdin := strings.NewReader(strings.Join([]string{
-		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`,
-		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
-		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
-	}, "\n") + "\n")
-
-	var stdout, stderr bytes.Buffer
-	if code := Run(nil, stdin, &stdout, &stderr); code != 0 {
-		t.Fatalf("serve exit code %d, stderr: %s", code, stderr.String())
+// serveOver runs Run with no arguments — the default serve — over pipes and
+// opens it with nlink-jp/mcp's client, the way a dual-era MCP client does
+// (server-migration §6). HOME is a fresh directory, so no developer config is
+// read. Closing the client must end Run with 0. No browser is launched — the
+// connection is lazy, so this runs without Chrome.
+func serveOver(t *testing.T) *client.Client {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	done := make(chan int, 1)
+	go func() { done <- Run(nil, inR, outW, io.Discard); _ = outW.Close() }()
+	conn, err := client.NewLineConn(outR, inW, func() { _ = inW.Close() }, client.LineOptions{})
+	if err != nil {
+		t.Fatal(err)
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cl, err := client.Open(ctx, conn, client.Options{Client: mcp.Implementation{Name: "test", Version: "0"}})
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = cl.Close()
+		select {
+		case code := <-done:
+			if code != 0 {
+				t.Errorf("serve exit code %d", code)
+			}
+		case <-time.After(5 * time.Second):
+			t.Error("serve did not end when stdin closed")
+		}
+		_ = outR.Close()
+	})
+	return cl
+}
 
-	out := stdout.String()
-	if !strings.Contains(out, `"name":"chrome-pilot-mcp"`) {
-		t.Errorf("initialize response missing server name: %s", out)
+// TestServeListsTools drives the default serve path end-to-end over
+// in-memory stdio: the server opens in the modern era with its identity, and
+// tools/list includes the registered tools.
+func TestServeListsTools(t *testing.T) {
+	cl := serveOver(t)
+	if cl.Era() != mcp.EraModern || cl.Server().Name != "chrome-pilot-mcp" {
+		t.Errorf("era %v, server %+v", cl.Era(), cl.Server())
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	list, err := cl.ListTools(ctx)
+	if err != nil {
+		t.Fatalf("tools/list: %v", err)
 	}
 	for _, tool := range []string{"list_pages", "new_page", "navigate_page", "take_snapshot", "take_screenshot", "evaluate_script", "wait_for"} {
-		if !strings.Contains(out, `"name":"`+tool+`"`) {
-			t.Errorf("tools/list missing %s: %s", tool, out)
+		if !slices.ContainsFunc(list.Tools, func(tl client.Tool) bool { return tl.Name == tool }) {
+			t.Errorf("tools/list missing %s", tool)
 		}
 	}
 }
 
-// TestServeSendsInstructions drives the served binary's entry point: the
-// initialize reply must carry tools.Instructions. The mcpserver test proves the
+// TestServeSendsInstructions drives the served binary's entry point: what a
+// client opens must carry tools.Instructions. The mcpserver test proves the
 // field is carried when set; this one proves the binary sets it.
 func TestServeSendsInstructions(t *testing.T) {
-	stdin := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}` + "\n")
-	var stdout, stderr bytes.Buffer
-	if code := Run(nil, stdin, &stdout, &stderr); code != 0 {
-		t.Fatalf("serve exit code %d, stderr: %s", code, stderr.String())
-	}
-	var resp struct {
-		Result struct {
-			Instructions string `json:"instructions"`
-		} `json:"result"`
-	}
-	if err := json.Unmarshal([]byte(strings.TrimSpace(stdout.String())), &resp); err != nil {
-		t.Fatalf("initialize reply is not one JSON object: %v\n%s", err, stdout.String())
-	}
 	if tools.Instructions == "" {
 		t.Fatal("tools.Instructions is empty")
 	}
-	if resp.Result.Instructions != tools.Instructions {
-		t.Errorf("initialize instructions = %q, want tools.Instructions", resp.Result.Instructions)
+	if got := serveOver(t).Instructions(); got != tools.Instructions {
+		t.Errorf("instructions = %q, want tools.Instructions", got)
 	}
 }
 

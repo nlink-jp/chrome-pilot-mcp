@@ -178,7 +178,7 @@ func identifiersIn(text string) []string {
 func TestInstructionsNameTheWorkDirContract(t *testing.T) {
 	for _, want := range []string{"work_dir", "absolute", "required", "no default"} {
 		if !strings.Contains(Instructions, want) {
-			t.Errorf("the initialize instructions do not say %q; a model that reads only "+
+			t.Errorf("the instructions do not say %q; a model that reads only "+
 				"them will omit or guess an argument the file-writing tools require", want)
 		}
 	}
@@ -193,7 +193,7 @@ func TestInstructionsNameTheWorkDirContract(t *testing.T) {
 		}
 		declaring++
 		if !named[tool.Name] {
-			t.Errorf("tool %q requires work_dir but the initialize instructions do not name it", tool.Name)
+			t.Errorf("tool %q requires work_dir but the instructions do not name it", tool.Name)
 		}
 	}
 	if declaring == 0 {
@@ -221,19 +221,19 @@ func TestInstructionsNameOnlyRegisteredTools(t *testing.T) {
 			toolsNamed++
 		case args[word]:
 		default:
-			t.Errorf("the initialize instructions mention %q, which is neither a registered tool "+
+			t.Errorf("the instructions mention %q, which is neither a registered tool "+
 				"nor an argument any registered tool declares", word)
 		}
 	}
 	if toolsNamed == 0 {
-		t.Error("the initialize instructions name no tool, so they do not say where to start")
+		t.Error("the instructions name no tool, so they do not say where to start")
 	}
 }
 
 func TestInstructionsNameNoRetiredWorkDirName(t *testing.T) {
 	for _, old := range retiredWorkDirNames {
 		if strings.Contains(Instructions, old) {
-			t.Errorf("the initialize instructions name %q; the name is work_dir", old)
+			t.Errorf("the instructions name %q; the name is work_dir", old)
 		}
 	}
 }
