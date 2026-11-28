@@ -9,8 +9,8 @@
 [chrome-devtools-mcp](https://github.com/ChromeDevTools/chrome-devtools-mcp)
 のコア自動化機能を、Chrome DevTools Protocol (CDP) を直接話す Go 単一
 バイナリとして再実装します — npm も npx も puppeteer も、サードパーティの
-Go module すら使いません（唯一必要とする nlink-jp/pathguard は本組織の
-モジュールで、標準ライブラリしか使いません）。
+Go module すら使いません（必要とする nlink-jp/pathguard と nlink-jp/mcp は
+本組織のモジュールで、標準ライブラリしか使いません）。
 
 ## なぜ作るか
 
@@ -20,8 +20,8 @@ chrome-pilot-mcp はそれが許容できない環境のために作られてい
 
 - **単一静的バイナリ** — インストール時も実行時も外部から何も取得しない
 - **サードパーティの Go module なし** — `go.mod` が要求するのは、この組織のパス安全判定
-  モジュール [nlink-jp/pathguard](https://github.com/nlink-jp/pathguard)(標準ライブラリのみ)
-  だけ。WebSocket クライアント (RFC 6455、localhost・平文限定) は自前実装
+  モジュール [nlink-jp/pathguard](https://github.com/nlink-jp/pathguard) と、MCP のプロトコルの
+  モジュール [nlink-jp/mcp](https://github.com/nlink-jp/mcp)(どちらも標準ライブラリのみ)だけ。WebSocket クライアント (RFC 6455、localhost・平文限定) は自前実装
 - **インストール済み Chrome を操縦** — 専用プロファイル + `127.0.0.1` bind で
   起動、または既存の debugging endpoint にアタッチ
 

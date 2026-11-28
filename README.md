@@ -10,8 +10,8 @@ automation surface of Google's
 [chrome-devtools-mcp](https://github.com/ChromeDevTools/chrome-devtools-mcp)
 as a single Go binary that speaks the Chrome DevTools Protocol (CDP)
 directly — no npm, no npx, no puppeteer, and no third-party Go modules
-either (the one module it requires, nlink-jp/pathguard, is this
-organization's own and uses only the standard library).
+either (the two modules it requires, nlink-jp/pathguard and nlink-jp/mcp, are
+this organization's own and use only the standard library).
 
 ## Why
 
@@ -20,9 +20,10 @@ npm dependency tree and downloads browser binaries at runtime. chrome-pilot-mcp
 is built for environments where that is unacceptable:
 
 - **Single static binary** — nothing is fetched at install or run time
-- **No third-party Go modules** — `go.mod` requires only
-  [nlink-jp/pathguard](https://github.com/nlink-jp/pathguard), this
-  organization's path-safety module (standard library only); the WebSocket
+- **No third-party Go modules** — `go.mod` requires only this
+  organization's [nlink-jp/pathguard](https://github.com/nlink-jp/pathguard)
+  (path safety) and [nlink-jp/mcp](https://github.com/nlink-jp/mcp) (the MCP
+  protocol), both standard library only; the WebSocket
   client (RFC 6455, localhost/plaintext only) is implemented in-house
 - **Drives your installed Chrome** — launches it with a dedicated profile
   bound to `127.0.0.1`, or attaches to an existing debugging endpoint

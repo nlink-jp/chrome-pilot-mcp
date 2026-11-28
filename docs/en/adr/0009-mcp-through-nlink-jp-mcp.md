@@ -27,9 +27,9 @@ repository:
    becomes the same content as before (`take_screenshot`'s image block included); `req.Meta` goes into the ctx.
 2. **Transport (policy §2)**: `transport.NewStdioTransport(in, out)` stays as the holder of the two streams (`In`,
    `Out`); its 1 MiB `bufio.Scanner` and read/write code go. `internal/jsonrpc` goes.
-3. **Options (policy §4)**: `Workers` 1 (calls were served one at a time, and the page state assumes it),
+3. **Options (policy §2)**: `Workers` 1 (calls were served one at a time, and the page state assumes it),
    `QueueDepth` 256; the logger is the one `cmd` builds on stderr.
-4. **Behaviour that changes (policy §3)**:
+4. **Behaviour that changes (policy §4)**:
    - An unknown tool is -32602 instead of -32601; `ping` gets `{}` instead of -32601.
    - `tools/*` before initialize is -32602, and so are `arguments` that is not an object.
    - A request with `"id":null` gets -32600 (it was silent, as a notification).
@@ -44,7 +44,11 @@ repository:
 6. **Cancellation (policy §5)**: `notifications/cancelled` cancels the call's ctx, which ends the CDP call in flight;
    the module sends no answer for the cancelled call. What outlives a call keeps its own lifetime: the launched Chrome
    (see the defects), the screencast's frame acknowledgements and the request guard's decisions, which already ran
-   on their own bounded contexts.
+   on their own bounded contexts. `screencast_stop` sends `Page.stopScreencast` apart from the call's cancellation
+   (the recording state is already taken, and Chrome would go on sending frames nothing collects), and it and
+   `take_screenshot` check the ctx before writing their file, so a cancelled call writes none. Their tests pin the
+   outcome; the windows these checks close — after the state is taken, after the capture returns — are too short to
+   aim a test at, and the tests pass before the change too.
 7. **Dependency**: `github.com/nlink-jp/mcp` is added — an nlink-jp module, standard library only, as the dependency
    rule requires.
 8. **Version**: minor (v0.11.0).

@@ -51,6 +51,8 @@
 - Chrome was launched on the ctx of the call that launched it, which the new
   protocol layer cancels when the call returns; it now lives until the server
   closes it.
+- A cancelled `screencast_stop` or `take_screenshot` could still write its
+  file; neither writes once cancelled, and the stop always reaches Chrome.
 
 ## [0.10.2] - 2026-11-04
 
