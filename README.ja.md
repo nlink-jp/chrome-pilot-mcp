@@ -183,6 +183,13 @@ chrome-pilot-mcp             # stdio で MCP を serve (MCP クライアント�
 Chrome は最初のツール呼び出し時に遅延起動されます。debugging ポートは
 `127.0.0.1` の ephemeral ポートに bind されます。
 
+MCP の新旧両方の時代を話します。2026-07-28 版（`server/discover` で探る
+クライアント）と、それより前の `initialize` の握手（2025-11-25・2025-06-18・
+2024-11-05）を、組織の共通モジュール [nlink-jp/mcp](https://github.com/nlink-jp/mcp)
+で話します。SIGINT・SIGTERM では、起動した Chrome を閉じ、使い捨てのプロファイルを
+消してから終わります。パイプで流し込んだ要求には、入力の終わりで終了する前に
+すべて答えます。（[ADR-0009](docs/ja/adr/0009-mcp-through-nlink-jp-mcp.ja.md)）
+
 ## 設定ファイル
 
 上記はすべて TOML ファイルにも書けます

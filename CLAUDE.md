@@ -6,7 +6,8 @@ Read AGENTS.md for project summary, build commands, and structure.
 
 1. **No third-party dependencies.** `go.mod` may require only modules of the
    nlink-jp organization, which hold the same rule themselves (today
-   `nlink-jp/pathguard`, standard library only). No cobra, no websocket
+   `nlink-jp/pathguard` and `nlink-jp/mcp` — the MCP protocol, ADR-0009 —
+   both standard library only). No cobra, no websocket
    libraries, no CDP libraries (chromedp etc.), no image libraries —
    supply-chain risk elimination is this project's reason to exist. If a need
    seems to require any other dependency, stop and discuss instead of adding

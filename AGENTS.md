@@ -41,9 +41,8 @@ make brew     # after package: render the formula into the local homebrew-tap
 ```
 main.go                     # calls cmd.Execute()
 cmd/root.go                 # stdlib flag CLI: serve (default), version/--version, flags
-internal/transport/         # stdio JSON-RPC transport (1MB lines, mutex writes)
-internal/jsonrpc/           # JSON-RPC 2.0 types + standard codes
-internal/mcpserver/         # MCP 2024-11-05 routing, RegisterTool, RawResult
+internal/transport/         # holds stdin/stdout (framing is nlink-jp/mcp's)
+internal/mcpserver/         # thin layer over nlink-jp/mcp's server.ToolServer (both MCP eras; ADR-0009): RegisterTool, RawResult
 internal/toolerr/           # structured {code,message,details} tool errors
 internal/config/            # config.toml: TOML subset parser + schema
 internal/ws/                # in-house RFC 6455 client (ws:// loopback only)
@@ -52,7 +51,7 @@ internal/browser/           # Chrome launch/attach, executable discovery
 internal/tools/             # Manager (page/session state) + tool handlers
                             #   pages/debug/input/console/network/emulation/
                             #   screencast; collectors.go = passive event state
-                            #   instructions.go = initialize `instructions` text
+                            #   instructions.go = MCP `instructions` text
 scripts/                    # codesign/notarize/brew (shared org scripts)
 docs/{en,ja}/               # RFP; en has no suffix, ja uses *.ja.md
 ```
@@ -75,8 +74,23 @@ docs/{en,ja}/               # RFP; en has no suffix, ja uses *.ja.md
   in-memory `fakeChrome` (a scripted `cdp.Conn`). Real-Chrome verification
   is a manual E2E (pipe JSON-RPC lines into the built binary with
   `--headless`); run it before any release.
-- The browser connects lazily on the first tool call — initialize and
-  tools/list must keep working without Chrome installed.
+- The browser connects lazily on the first tool call — opening the server
+  and tools/list must keep working without Chrome installed.
+- **A launched Chrome outlives the call that launched it.** The protocol
+  layer (nlink-jp/mcp, ADR-0009) cancels each call's ctx when the call
+  returns, so `browser.Launch` starts Chrome with `exec.Command`, not
+  `exec.CommandContext`: ctx bounds only the wait for the DevTools endpoint,
+  and `Manager.Shutdown` → `Browser.Close` is the end. With the ctx, Chrome
+  died after the first call (`TestALaunchedChromeOutlivesTheLaunchingCtx`).
+- **SIGINT and SIGTERM end `serve` through its ctx**, so the deferred
+  `Manager.Shutdown` closes a launched Chrome and removes its throwaway
+  profile (measured with real Chrome: none left). Without a handler the
+  signal ended the process and left both.
+- **The MCP protocol is nlink-jp/mcp's** (ADR-0009, organization ADR-030
+  §6). Nothing outside the module handles `initialize` or
+  `server/discover`; tests open the server with the module's `client` and
+  run its three probe clients. An unknown tool is -32602 and a panic in a
+  call -32603 — the module's rules.
 - Event collectors (collectors.go) run on the CDP read loop: they must
   never issue CDP calls or take m.mu — collector state has its own mutex.
   The screencast frame ack is the one CDP call triggered by an event; it
@@ -146,7 +160,7 @@ docs/{en,ja}/               # RFP; en has no suffix, ja uses *.ja.md
   `navigate_page` / `new_page` declare `work_dir` without requiring it — the
   one exception in `workdir_contract_test.go`, pinned by
   `TestLocalFileWorkDirHasNoDefault`.
-- The initialize `instructions` string is `tools.Instructions`
+- The MCP `instructions` string is `tools.Instructions`
   (`internal/tools/instructions.go`), set on the server by `cmd/root.go`
   `serve` via `srv.SetInstructions`. It is the first thing a model reads, so
   it states the work-dir contract; there is no usage tool, so it points at

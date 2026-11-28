@@ -190,6 +190,14 @@ Flags:
 Chrome is launched lazily on the first tool call, with the debugging port
 bound to `127.0.0.1` on an ephemeral port.
 
+The server speaks both eras of the MCP protocol: the 2026-07-28 revision
+(clients that probe with `server/discover`) and the earlier `initialize`
+handshake (2025-11-25, 2025-06-18, 2024-11-05), through the organization's
+module [nlink-jp/mcp](https://github.com/nlink-jp/mcp). SIGINT and SIGTERM close
+a launched Chrome and remove its throwaway profile before the server exits.
+Requests piped in are all answered before the server exits at end of input.
+([ADR-0009](docs/en/adr/0009-mcp-through-nlink-jp-mcp.md))
+
 ## Configuration file
 
 Everything above can also live in a TOML file — see
