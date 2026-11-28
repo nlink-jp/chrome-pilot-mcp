@@ -67,6 +67,10 @@ ADR-0001 にある。Claude Code 2.1.311・gem-agent・lagent は、どれも両
   プロセスが終わり、後回しにした `Manager.Shutdown` が Chrome を閉じてプロファイルを消す前に終わっていた。信号の ctx を
   使えば `Serve` が戻り、Shutdown が走る。実際のヘッドレスの Chrome で測ると、SIGINT の後に Chrome のプロセスも
   プロファイルの階層も残らなかった。
+- **録画を止めている間に、新しい開始が割り込めた。** `screencast_stop` と、失敗した `screencast_start` は、
+  `Page.stopScreencast` を送る前に録画の状態を消していた。そのため、その間にページで新しい開始が「録画中」の判定を
+  すり抜け、その停止で止められることがあった。いまは、停止を送り終えるまで状態を「止めている途中」として残し、その間の開始を
+  断る（直す前に落ちる試験つき）。
 
 ## Consequences
 

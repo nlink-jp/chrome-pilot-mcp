@@ -56,6 +56,8 @@
 - A `screencast_start` whose call failed after the start reached Chrome — a
   cancellation or its time limit — dropped the recording's state while Chrome
   went on recording, with nothing to stop it; it now stops the recording.
+- A `screencast_start` made while a recording was being stopped could be
+  halted by that stop; it is refused until the stop has been sent.
 
 ## [0.10.2] - 2026-11-04
 

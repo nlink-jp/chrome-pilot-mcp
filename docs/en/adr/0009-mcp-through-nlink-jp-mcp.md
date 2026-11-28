@@ -69,6 +69,10 @@ repository:
   signal ended the process before the deferred `Manager.Shutdown` could close Chrome and remove the profile. With
   the signal context `Serve` returns and Shutdown runs; measured with real headless Chrome, a SIGINT left no Chrome
   process and no profile directory.
+- **A start could slip in while a recording was being stopped.** `screencast_stop` and a failed `screencast_start`
+  removed the recording's state before they sent `Page.stopScreencast`, so a new start on the page could pass the
+  "already recording" check in between and be halted by that stop. The state now stays registered, marked
+  stopping, until the stop is sent; a start in the meantime is refused (a test fails without this).
 
 ## Consequences
 
