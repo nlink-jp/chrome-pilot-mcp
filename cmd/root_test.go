@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -108,6 +109,41 @@ func TestServeSendsInstructions(t *testing.T) {
 	}
 	if got := serveOver(t).Instructions(); got != tools.Instructions {
 		t.Errorf("instructions = %q, want tools.Instructions", got)
+	}
+}
+
+// SIGINT and SIGTERM end the server through its ctx, even while stdin is
+// open (server-migration §2), and both are the ones registered: serve then
+// returns and its deferred Shutdown closes a launched Chrome. Before the
+// migration serve handled no signal, and SIGINT left Chrome and its
+// throwaway profile behind.
+func TestASignalEndsTheServer(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	orig := notifyContext
+	t.Cleanup(func() { notifyContext = orig })
+	var registered []os.Signal
+	notifyContext = func(parent context.Context, sigs ...os.Signal) (context.Context, context.CancelFunc) {
+		registered = sigs
+		ctx, cancel := context.WithCancel(parent)
+		go func() { time.Sleep(100 * time.Millisecond); cancel() }() // the signal arrives
+		return ctx, cancel
+	}
+	inR, inW := io.Pipe()
+	defer func() { _ = inW.Close() }()
+	done := make(chan int, 1)
+	go func() { done <- Run(nil, inR, io.Discard, io.Discard) }()
+	select {
+	case code := <-done:
+		if code != 0 {
+			t.Errorf("serve exit code %d", code)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the server did not end on the signal")
+	}
+	for _, want := range []os.Signal{os.Interrupt, syscall.SIGTERM} {
+		if !slices.Contains(registered, want) {
+			t.Errorf("%v is not among the signals that end the server: %v", want, registered)
+		}
 	}
 }
 

@@ -12,9 +12,11 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/signal"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/config"
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/mcpserver"
@@ -216,9 +218,19 @@ func serve(cfg tools.Config, stdin io.Reader, stdout, stderr io.Writer) int {
 	defer m.Shutdown()
 	tools.RegisterAll(srv, m)
 
-	if err := srv.Serve(context.Background()); err != nil {
+	// SIGINT and SIGTERM cancel the server's ctx, so Serve returns and the
+	// deferred Shutdown closes a launched Chrome and removes its throwaway
+	// profile; without a handler the signal ended the process and left both.
+	ctx, stop := notifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	// Serve returns nil for EOF and for a signal's cancellation.
+	if err := srv.Serve(ctx); err != nil {
 		logger.Error("serve", "err", err)
 		return 1
 	}
 	return 0
 }
+
+// notifyContext is signal.NotifyContext; a test stands in for it to see
+// which signals end the server.
+var notifyContext = signal.NotifyContext
