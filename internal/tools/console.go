@@ -67,6 +67,9 @@ func (m *Manager) getConsoleMessage(ctx context.Context, args getConsoleMessageA
 	if args.MsgID == nil {
 		return nil, missing("msgid")
 	}
+	if err := m.ensureIfStarted(ctx); err != nil {
+		return nil, err
+	}
 	m.col.mu.Lock()
 	var found *consoleMsg
 	for _, msg := range m.col.consoleMsgs {

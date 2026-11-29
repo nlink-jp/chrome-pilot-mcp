@@ -227,6 +227,90 @@ func TestEveryWorkDirToolTakesItFromMeta(t *testing.T) {
 	}
 }
 
+// A relaunch that fails first does not lose the report: the call that finds
+// the crash gets the launch failure, and the next one — which relaunches —
+// still answers browser_restarted before anything runs on the new Chrome.
+func TestARelaunchThatFailsFirstStillReportsTheRestart(t *testing.T) {
+	var fakes []*fakeChrome
+	failNext := false
+	m := newManagerWithConnect(Config{}, func(ctx context.Context) (*cdp.Client, *browser.Browser, error) {
+		if failNext {
+			failNext = false
+			return nil, nil, mcptool.NewError(toolerr.CodeBrowserLaunchFailed, "profile in use")
+		}
+		f := newFakeChrome(t, "https://example.com/")
+		fakes = append(fakes, f)
+		return cdp.New(f), nil, nil
+	})
+	t.Cleanup(m.Shutdown)
+	if _, err := callTool(t, m.listPages, `{}`); err != nil {
+		t.Fatal(err)
+	}
+	_ = fakes[0].Close()
+	for i := 0; i < 50 && !m.conn().Closed(); i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	failNext = true
+	if _, err := callTool(t, m.takeSnapshot, `{}`); !isCode(err, toolerr.CodeBrowserLaunchFailed) {
+		t.Fatalf("first call after the crash: %v", err)
+	}
+	if _, err := callTool(t, m.takeSnapshot, `{}`); !isCode(err, toolerr.CodeBrowserRestarted) {
+		t.Fatalf("the call that relaunched did not say so: %v", err)
+	}
+	if _, err := callTool(t, m.takeSnapshot, `{}`); err != nil {
+		t.Fatalf("after the report: %v", err)
+	}
+}
+
+// With no connection, conn is a client that answers cdp.ErrClosed, never
+// nil: a goroutine that outlived the connection cannot crash the server.
+func TestConnIsNeverNil(t *testing.T) {
+	m := newManagerWithConnect(Config{}, nil)
+	if err := m.conn().Call(ctxT(t), "", "Target.getTargets", nil, nil); !errors.Is(err, cdp.ErrClosed) {
+		t.Errorf("conn().Call with no connection: %v", err)
+	}
+}
+
+// A call during which Chrome goes away is browser_closed, retryable; the
+// tools that only read records notice the crash too, and none of them
+// launches a Chrome that was never started.
+func TestChromeGoingAwayMidCallAndTheRecordTools(t *testing.T) {
+	if err := mapErr(cdp.ErrClosed); !isCode(err, toolerr.CodeBrowserClosed) || !err.(*mcptool.Error).Retryable {
+		t.Errorf("mapErr(cdp.ErrClosed) = %v", err)
+	}
+	connects := 0
+	var f *fakeChrome
+	m := newManagerWithConnect(Config{}, func(ctx context.Context) (*cdp.Client, *browser.Browser, error) {
+		connects++
+		f = newFakeChrome(t, "https://example.com/")
+		return cdp.New(f), nil, nil
+	})
+	t.Cleanup(m.Shutdown)
+	if _, err := callTool(t, m.getConsoleMessage, `{"msgid":1}`); !isCode(err, toolerr.CodeInvalidArguments) || connects != 0 {
+		t.Errorf("get_console_message before any Chrome: %v, %d connects", err, connects)
+	}
+	if _, err := callTool(t, m.listPages, `{}`); err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Close()
+	for i := 0; i < 50 && !m.conn().Closed(); i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if _, err := callTool(t, m.handleDialog, `{"action":"accept"}`); !isCode(err, toolerr.CodeBrowserRestarted) {
+		t.Errorf("handle_dialog after the crash: %v", err)
+	}
+}
+
+// A failed attach is attach_failed, not browser_launch_failed: nothing was
+// launched.
+func TestAFailedAttachIsAttachFailed(t *testing.T) {
+	m := NewManager(Config{Attach: "127.0.0.1:1"}, nil)
+	t.Cleanup(m.Shutdown)
+	if _, err := callTool(t, m.listPages, `{}`); !isCode(err, toolerr.CodeAttachFailed) {
+		t.Errorf("list_pages attached to a closed port: %v", err)
+	}
+}
+
 // fill_form looks every uid up before it fills anything: a stale uid late in
 // the list leaves the form as it was.
 func TestFillFormChecksEveryUIDFirst(t *testing.T) {

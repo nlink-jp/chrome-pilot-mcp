@@ -75,6 +75,10 @@ type Manager struct {
 	// Fetch guard, a recording's timer) read it without m.mu, hence atomic.
 	client atomic.Pointer[cdp.Client]
 	br     *browser.Browser
+	// restartPending is set when a Chrome that went away is dropped, and
+	// cleared only once browser_restarted has been answered: a relaunch that
+	// fails first must not let a later call go ahead silently.
+	restartPending bool
 	// profileDir is the launched Chrome's profile directory, kept from the
 	// moment of connecting so protectedPlaces can name it (ADR-0006); "" when
 	// attached. It has a lock of its own, placesMu, not m.mu: the Fetch
@@ -170,7 +174,11 @@ func (m *Manager) productionConnect(ctx context.Context) (*cdp.Client, *browser.
 		})
 	}
 	if err != nil {
-		return nil, nil, mcptool.NewError(toolerr.CodeBrowserLaunchFailed, err.Error())
+		code := toolerr.CodeBrowserLaunchFailed
+		if m.cfg.Attach != "" {
+			code = toolerr.CodeAttachFailed
+		}
+		return nil, nil, mcptool.NewError(code, err.Error())
 	}
 	conn, err := ws.Dial(ctx, br.WSURL)
 	if err != nil {
@@ -180,8 +188,15 @@ func (m *Manager) productionConnect(ctx context.Context) (*cdp.Client, *browser.
 	return cdp.New(conn), br, nil
 }
 
-// conn is the current connection to Chrome (nil before the first call).
-func (m *Manager) conn() *cdp.Client { return m.client.Load() }
+// conn is the current connection to Chrome; with none (before the first
+// call, or while a relaunch has not succeeded) a client whose every call
+// answers cdp.ErrClosed, never nil.
+func (m *Manager) conn() *cdp.Client {
+	if c := m.client.Load(); c != nil {
+		return c
+	}
+	return cdp.ClosedClient()
+}
 
 // ensure connects to Chrome on first use, and again after the Chrome it was
 // driving went away (exited, crashed, closed by the user). A relaunch is
@@ -191,13 +206,11 @@ func (m *Manager) conn() *cdp.Client { return m.client.Load() }
 func (m *Manager) ensure(ctx context.Context) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	restarted := false
 	if c := m.client.Load(); c != nil {
 		if !c.Closed() {
 			return nil
 		}
 		m.dropBrowserLocked(c)
-		restarted = true
 	}
 	client, br, err := m.connect(ctx)
 	if err != nil {
@@ -209,11 +222,29 @@ func (m *Manager) ensure(ctx context.Context) error {
 	m.placesMu.Lock()
 	m.profileDir = br.UserDataDir()
 	m.placesMu.Unlock()
-	if restarted {
+	if m.restartPending {
+		m.restartPending = false
+		what := "Chrome had closed, so a new one was started"
+		if m.cfg.Attach != "" {
+			what = "the connection to Chrome was lost, so the server attached again"
+		}
 		return mcptool.NewError(toolerr.CodeBrowserRestarted,
-			"Chrome had closed, so a new one was started; the pages, snapshot uids, dialogs and recordings of the old one are gone. Call list_pages and take_snapshot, then repeat this call").AsRetryable()
+			what+"; the pages, snapshot uids, dialogs and recordings from before are gone. Call list_pages and take_snapshot, then repeat this call").AsRetryable()
 	}
 	return nil
+}
+
+// ensureIfStarted is ensure for a tool that reads only what was recorded:
+// it notices a Chrome that went away (and relaunches, answering
+// browser_restarted) but does not launch one that was never started.
+func (m *Manager) ensureIfStarted(ctx context.Context) error {
+	m.mu.Lock()
+	started := m.client.Load() != nil || m.restartPending
+	m.mu.Unlock()
+	if !started {
+		return nil
+	}
+	return m.ensure(ctx)
 }
 
 // dropBrowserLocked forgets a Chrome whose connection is gone: it closes
@@ -226,6 +257,7 @@ func (m *Manager) dropBrowserLocked(c *cdp.Client) {
 	}
 	m.client.Store(nil)
 	m.br = nil
+	m.restartPending = true
 	m.pages = nil
 	m.selected = ""
 	m.pageEnabled = make(map[string]bool)
@@ -555,6 +587,10 @@ func mapErr(err error) error {
 	var te *mcptool.Error
 	if errors.As(err, &te) {
 		return err
+	}
+	if errors.Is(err, cdp.ErrClosed) {
+		return mcptool.NewError(toolerr.CodeBrowserClosed,
+			"Chrome went away during this call; the next call starts a new one (or attaches again) and says so").AsRetryable()
 	}
 	var ce *cdp.Error
 	if errors.As(err, &ce) {

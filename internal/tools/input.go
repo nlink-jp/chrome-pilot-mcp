@@ -493,6 +493,9 @@ func (m *Manager) handleDialog(ctx context.Context, args handleDialogArgs) (any,
 	if args.Action != "accept" && args.Action != "dismiss" {
 		return nil, mcptool.Errorf(toolerr.CodeInvalidArguments, "action must be accept or dismiss, got %q", args.Action).With("argument", "action")
 	}
+	if err := m.ensureIfStarted(ctx); err != nil {
+		return nil, err
+	}
 	// Do not use selectedPage here: it refreshes via CDP calls that can be
 	// blocked while a dialog is open on some targets. Use the cached session.
 	m.mu.Lock()

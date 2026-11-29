@@ -22,6 +22,7 @@ const (
 	CodeMissingArgument     = mcptool.CodeMissingArgument
 	CodeBrowserLaunchFailed = "browser_launch_failed"
 	CodeBrowserRestarted    = "browser_restarted"
+	CodeBrowserClosed       = "browser_closed"
 	CodeAttachFailed        = "attach_failed"
 	CodePageNotFound        = "page_not_found"
 	CodeElementNotFound     = "element_not_found"

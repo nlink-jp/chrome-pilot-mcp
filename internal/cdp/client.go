@@ -164,6 +164,18 @@ func (c *Client) Call(ctx context.Context, sessionID, method string, params, res
 	}
 }
 
+// closedClient is a Client whose connection is already gone: every Call
+// answers ErrClosed. It stands in where there is no connection, so a
+// goroutine that outlived one cannot dereference nil.
+var closedClient = func() *Client {
+	c := &Client{closed: true, readErr: ErrClosed, pending: map[int64]pendingCall{}, done: make(chan struct{})}
+	close(c.done)
+	return c
+}()
+
+// ClosedClient returns the shared Client with no connection.
+func ClosedClient() *Client { return closedClient }
+
 // Closed reports whether the connection is gone: Chrome exited, crashed or
 // dropped the WebSocket.
 func (c *Client) Closed() bool {
@@ -174,6 +186,9 @@ func (c *Client) Closed() bool {
 
 // Close tears down the transport. Safe to call multiple times.
 func (c *Client) Close() error {
+	if c.conn == nil {
+		return nil
+	}
 	err := c.conn.Close()
 	<-c.done // wait for the read loop to finish so pending calls are drained
 	return err

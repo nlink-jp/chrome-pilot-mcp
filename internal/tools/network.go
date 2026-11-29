@@ -73,6 +73,9 @@ func (m *Manager) getNetworkRequest(ctx context.Context, args getNetworkRequestA
 	if args.ReqID == nil {
 		return nil, missing("reqid")
 	}
+	if err := m.ensureIfStarted(ctx); err != nil {
+		return nil, err
+	}
 
 	m.col.mu.Lock()
 	var req *netRequest

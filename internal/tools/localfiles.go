@@ -212,7 +212,7 @@ func (m *Manager) refuseUngrantedSession(ctx context.Context, sessionID string) 
 		return nil
 	}
 	m.mu.Lock()
-	if m.conn() != nil {
+	if m.client.Load() != nil {
 		if err := m.refreshPagesLocked(ctx); err != nil {
 			m.mu.Unlock()
 			return err
