@@ -81,7 +81,7 @@ func (m *Manager) handleScreencastFrame(sessionID string, params json.RawMessage
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), defaultCallTimeout)
 		defer cancel()
-		_ = m.client.Call(ctx, sessionID, "Page.screencastFrameAck",
+		_ = m.conn().Call(ctx, sessionID, "Page.screencastFrameAck",
 			map[string]any{"sessionId": p.SessionID}, nil)
 	}()
 }
@@ -164,7 +164,7 @@ func (m *Manager) screencastStart(ctx context.Context, args screencastStartArgs)
 			// would only throw away.
 			ctx, cancel := context.WithTimeout(context.Background(), defaultCallTimeout)
 			defer cancel()
-			_ = m.client.Call(ctx, sess, "Page.stopScreencast", nil, nil)
+			_ = m.conn().Call(ctx, sess, "Page.stopScreencast", nil, nil)
 		})
 	}
 	m.col.mu.Unlock()
@@ -184,7 +184,7 @@ func (m *Manager) screencastStart(ctx context.Context, args screencastStartArgs)
 
 	callCtx, cancel := context.WithTimeout(ctx, defaultCallTimeout)
 	defer cancel()
-	err = m.client.Call(callCtx, p.sessionID, "Page.startScreencast", map[string]any{
+	err = m.conn().Call(callCtx, p.sessionID, "Page.startScreencast", map[string]any{
 		"format":        "jpeg",
 		"quality":       quality,
 		"maxWidth":      maxWidth,
@@ -205,7 +205,7 @@ func (m *Manager) screencastStart(ctx context.Context, args screencastStartArgs)
 		// collect its frames and no tool could stop it: stop it here, apart
 		// from the call's cancellation (server-migration §5).
 		stopCtx, stopCancel := context.WithTimeout(context.WithoutCancel(ctx), defaultCallTimeout)
-		_ = m.client.Call(stopCtx, p.sessionID, "Page.stopScreencast", nil, nil)
+		_ = m.conn().Call(stopCtx, p.sessionID, "Page.stopScreencast", nil, nil)
 		stopCancel()
 		_ = root.Close()
 		return nil, err
@@ -258,7 +258,7 @@ func (m *Manager) screencastStop(ctx context.Context) (any, error) {
 	// nothing collects.
 	callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultCallTimeout)
 	defer cancel()
-	if err := m.client.Call(callCtx, p.sessionID, "Page.stopScreencast", nil, nil); err != nil {
+	if err := m.conn().Call(callCtx, p.sessionID, "Page.stopScreencast", nil, nil); err != nil {
 		return nil, err
 	}
 	// A cancelled stop writes no GIF: the caller is no longer waiting for the

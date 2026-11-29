@@ -1,7 +1,15 @@
 package tools
 
 import (
+	"context"
+	"errors"
+	"time"
+
 	"encoding/json"
+	"github.com/nlink-jp/chrome-pilot-mcp/internal/browser"
+	"github.com/nlink-jp/chrome-pilot-mcp/internal/cdp"
+	"github.com/nlink-jp/chrome-pilot-mcp/internal/toolerr"
+	"github.com/nlink-jp/mcptool"
 	"strings"
 	"testing"
 
@@ -133,5 +141,45 @@ func TestTheWorkDirComesFromTheArgumentOrMeta(t *testing.T) {
 	_, e := call(`{}`, nil)
 	if e != `{"code":"work_dir_required","message":"work_dir is required: pass the absolute path of a directory you can read back (your session or working directory). Results come back as paths, and a path you cannot open is worth nothing."}` {
 		t.Errorf("neither: %s", e)
+	}
+}
+
+// A Chrome that went away is replaced on the next call: that call is
+// browser_restarted, retryable, and says what was lost; the old pages and
+// uids are forgotten, and the call after it works on the new Chrome. Before,
+// every call failed with "cdp: connection closed" until the server restarted.
+func TestAChromeThatWentAwayIsReplaced(t *testing.T) {
+	var fakes []*fakeChrome
+	m := newManagerWithConnect(Config{}, func(ctx context.Context) (*cdp.Client, *browser.Browser, error) {
+		f := newFakeChrome(t, "https://example.com/")
+		fakes = append(fakes, f)
+		return cdp.New(f), nil, nil
+	})
+	t.Cleanup(m.Shutdown)
+	if _, err := callTool(t, m.takeSnapshot, `{}`); err != nil {
+		t.Fatal(err)
+	}
+	if len(m.uids) == 0 {
+		t.Fatal("the snapshot recorded no uids; the test watches nothing")
+	}
+	_ = fakes[0].Close() // Chrome crashes
+	for i := 0; i < 50 && !m.conn().Closed(); i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	_, err := callTool(t, m.listPages, `{}`)
+	var te *mcptool.Error
+	if !errors.As(err, &te) || te.Code != toolerr.CodeBrowserRestarted || !te.Retryable ||
+		!strings.Contains(te.Message, "snapshot uids") {
+		t.Fatalf("the call after the crash: %v", err)
+	}
+	if len(fakes) != 2 || len(m.uids) != 0 || m.selected != "" {
+		t.Errorf("connects %d, uids %d, selected %q: the old Chrome's state was kept", len(fakes), len(m.uids), m.selected)
+	}
+	out, err := callTool(t, m.listPages, `{}`)
+	if err != nil {
+		t.Fatalf("the call after the restart: %v", err)
+	}
+	if pages := out.(map[string]any)["pages"].([]pageEntry); len(pages) != 1 {
+		t.Errorf("pages %v", pages)
 	}
 }

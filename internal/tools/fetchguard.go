@@ -25,7 +25,7 @@ func (m *Manager) enableFetchGuardLocked(ctx context.Context, sessionID string) 
 	if m.filter.active() {
 		pattern = "*"
 	}
-	return m.client.Call(ctx, sessionID, "Fetch.enable", map[string]any{
+	return m.conn().Call(ctx, sessionID, "Fetch.enable", map[string]any{
 		"patterns": []map[string]any{{"urlPattern": pattern}},
 	}, nil)
 }
@@ -65,12 +65,12 @@ func (m *Manager) handleRequestPaused(sessionID string, params json.RawMessage) 
 		ctx, cancel := context.WithTimeout(context.Background(), defaultCallTimeout)
 		defer cancel()
 		if allowed {
-			_ = m.client.Call(ctx, sessionID, "Fetch.continueRequest",
+			_ = m.conn().Call(ctx, sessionID, "Fetch.continueRequest",
 				map[string]any{"requestId": p.RequestID}, nil)
 			return
 		}
 		m.logger.Warn("blocked request", "url", p.Request.URL)
-		_ = m.client.Call(ctx, sessionID, "Fetch.failRequest",
+		_ = m.conn().Call(ctx, sessionID, "Fetch.failRequest",
 			map[string]any{"requestId": p.RequestID, "errorReason": "BlockedByClient"}, nil)
 	}()
 }

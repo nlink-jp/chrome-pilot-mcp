@@ -42,7 +42,7 @@ func (m *Manager) callGuarded(ctx context.Context, sessionID, method string, par
 	defer cancel()
 
 	done := make(chan error, 1)
-	go func() { done <- m.client.Call(callCtx, sessionID, method, params, result) }()
+	go func() { done <- m.conn().Call(callCtx, sessionID, method, params, result) }()
 
 	select {
 	case err := <-done:

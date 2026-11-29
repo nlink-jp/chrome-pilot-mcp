@@ -234,7 +234,7 @@ func (m *Manager) drag(ctx context.Context, args dragArgs) (any, error) {
 		{"type": "mouseReleased", "x": tx, "y": ty, "button": "left", "clickCount": 1},
 	}
 	for _, ev := range steps {
-		if err := m.client.Call(callCtx, sess, "Input.dispatchMouseEvent", ev, nil); err != nil {
+		if err := m.conn().Call(callCtx, sess, "Input.dispatchMouseEvent", ev, nil); err != nil {
 			return nil, err
 		}
 	}
@@ -500,7 +500,7 @@ func (m *Manager) handleDialog(ctx context.Context, args handleDialogArgs) (any,
 	}
 	callCtx, cancel := context.WithTimeout(ctx, defaultCallTimeout)
 	defer cancel()
-	if err := m.client.Call(callCtx, p.sessionID, "Page.handleJavaScriptDialog", params, nil); err != nil {
+	if err := m.conn().Call(callCtx, p.sessionID, "Page.handleJavaScriptDialog", params, nil); err != nil {
 		return nil, err
 	}
 	m.col.mu.Lock()

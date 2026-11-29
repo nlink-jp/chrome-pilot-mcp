@@ -110,6 +110,24 @@ func (c *collectors) init() {
 	c.screencasts = make(map[string]*screencastState)
 }
 
+// reset forgets what was collected from a Chrome that went away. A recording
+// is dropped: its frames came from pages that no longer exist. The message
+// and request ids keep counting, so an id never names two records.
+func (c *collectors) reset() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, sc := range c.screencasts {
+		if sc.stopTimer != nil {
+			sc.stopTimer.Stop()
+		}
+		if sc.root != nil {
+			_ = sc.root.Close()
+		}
+	}
+	c.consoleMsgs, c.netReqs = nil, nil
+	c.init()
+}
+
 // remoteObjectPreview renders a Runtime.RemoteObject into a short string.
 func remoteObjectPreview(raw json.RawMessage) string {
 	var obj struct {

@@ -118,7 +118,7 @@ func (m *Manager) getNetworkRequest(ctx context.Context, args getNetworkRequestA
 			Body          string `json:"body"`
 			Base64Encoded bool   `json:"base64Encoded"`
 		}
-		err := m.client.Call(callCtx, req.sessionID, "Network.getResponseBody",
+		err := m.conn().Call(callCtx, req.sessionID, "Network.getResponseBody",
 			map[string]any{"requestId": req.requestID}, &body)
 		cancel()
 		switch {

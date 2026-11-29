@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/nlink-jp/mcptool"
@@ -68,8 +69,11 @@ type Manager struct {
 	// Chrome and dials its WebSocket endpoint.
 	connect func(ctx context.Context) (*cdp.Client, *browser.Browser, error)
 
-	mu     sync.Mutex
-	client *cdp.Client
+	mu sync.Mutex
+	// client is the connection to Chrome, replaced when a Chrome that went
+	// away is relaunched (ensure); background goroutines (frame acks, the
+	// Fetch guard, a recording's timer) read it without m.mu, hence atomic.
+	client atomic.Pointer[cdp.Client]
 	br     *browser.Browser
 	// profileDir is the launched Chrome's profile directory, kept from the
 	// moment of connecting so protectedPlaces can name it (ADR-0006); "" when
@@ -176,32 +180,67 @@ func (m *Manager) productionConnect(ctx context.Context) (*cdp.Client, *browser.
 	return cdp.New(conn), br, nil
 }
 
-// ensure connects to Chrome on first use.
+// conn is the current connection to Chrome (nil before the first call).
+func (m *Manager) conn() *cdp.Client { return m.client.Load() }
+
+// ensure connects to Chrome on first use, and again after the Chrome it was
+// driving went away (exited, crashed, closed by the user). A relaunch is
+// reported as browser_restarted, retryable, on the call that found it: the
+// pages, snapshot uids, dialogs and recordings the caller knew of are gone,
+// and acting on them silently would act on something else.
 func (m *Manager) ensure(ctx context.Context) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.client != nil {
-		return nil
+	restarted := false
+	if c := m.client.Load(); c != nil {
+		if !c.Closed() {
+			return nil
+		}
+		m.dropBrowserLocked(c)
+		restarted = true
 	}
 	client, br, err := m.connect(ctx)
 	if err != nil {
 		return err
 	}
 	client.OnEvent(m.dispatchEvent)
-	m.client = client
+	m.client.Store(client)
 	m.br = br
 	m.placesMu.Lock()
 	m.profileDir = br.UserDataDir()
 	m.placesMu.Unlock()
+	if restarted {
+		return mcptool.NewError(toolerr.CodeBrowserRestarted,
+			"Chrome had closed, so a new one was started; the pages, snapshot uids, dialogs and recordings of the old one are gone. Call list_pages and take_snapshot, then repeat this call").AsRetryable()
+	}
 	return nil
+}
+
+// dropBrowserLocked forgets a Chrome whose connection is gone: it closes
+// what is left of it (a launched one is reaped and its throwaway profile
+// removed) and every state that named its pages. Called with m.mu held.
+func (m *Manager) dropBrowserLocked(c *cdp.Client) {
+	_ = c.Close()
+	if m.br != nil {
+		m.br.Close()
+	}
+	m.client.Store(nil)
+	m.br = nil
+	m.pages = nil
+	m.selected = ""
+	m.pageEnabled = make(map[string]bool)
+	m.uids = make(map[string]uidTarget)
+	m.grants.reset()
+	m.col.reset()
 }
 
 // Shutdown closes the connection; a launched Chrome is asked to close
 // gracefully, then killed. An attached Chrome is left running.
 func (m *Manager) Shutdown() {
 	m.mu.Lock()
-	client, br := m.client, m.br
-	m.client, m.br = nil, nil
+	client, br := m.client.Load(), m.br
+	m.client.Store(nil)
+	m.br = nil
 	// profileDir is kept: a throwaway profile is removed only after Chrome
 	// exits, and until then it is still this server's to protect.
 	m.mu.Unlock()
@@ -279,7 +318,7 @@ func (m *Manager) refreshPagesLocked(ctx context.Context) error {
 	var res struct {
 		TargetInfos []targetInfo `json:"targetInfos"`
 	}
-	if err := m.client.Call(ctx, "", "Target.getTargets", nil, &res); err != nil {
+	if err := m.conn().Call(ctx, "", "Target.getTargets", nil, &res); err != nil {
 		return err
 	}
 	live := make(map[string]targetInfo)
@@ -338,7 +377,7 @@ func (m *Manager) attachPageLocked(ctx context.Context, p *pageState) error {
 		var res struct {
 			SessionID string `json:"sessionId"`
 		}
-		err := m.client.Call(ctx, "", "Target.attachToTarget",
+		err := m.conn().Call(ctx, "", "Target.attachToTarget",
 			map[string]any{"targetId": p.targetID, "flatten": true}, &res)
 		if err != nil {
 			return err
@@ -346,22 +385,22 @@ func (m *Manager) attachPageLocked(ctx context.Context, p *pageState) error {
 		p.sessionID = res.SessionID
 	}
 	if !m.pageEnabled[p.sessionID] {
-		if err := m.client.Call(ctx, p.sessionID, "Page.enable", nil, nil); err != nil {
+		if err := m.conn().Call(ctx, p.sessionID, "Page.enable", nil, nil); err != nil {
 			return err
 		}
 		// Runtime/Network power the console and network collectors; enabling
 		// them here means collection starts at first attach.
-		if err := m.client.Call(ctx, p.sessionID, "Runtime.enable", nil, nil); err != nil {
+		if err := m.conn().Call(ctx, p.sessionID, "Runtime.enable", nil, nil); err != nil {
 			return err
 		}
-		if err := m.client.Call(ctx, p.sessionID, "Network.enable", nil, nil); err != nil {
+		if err := m.conn().Call(ctx, p.sessionID, "Network.enable", nil, nil); err != nil {
 			return err
 		}
 		if err := m.enableFetchGuardLocked(ctx, p.sessionID); err != nil {
 			return err
 		}
 		if m.cfg.ViewportWidth > 0 && m.cfg.ViewportHeight > 0 {
-			err := m.client.Call(ctx, p.sessionID, "Emulation.setDeviceMetricsOverride", map[string]any{
+			err := m.conn().Call(ctx, p.sessionID, "Emulation.setDeviceMetricsOverride", map[string]any{
 				"width":             m.cfg.ViewportWidth,
 				"height":            m.cfg.ViewportHeight,
 				"deviceScaleFactor": 1,

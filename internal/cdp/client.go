@@ -164,6 +164,14 @@ func (c *Client) Call(ctx context.Context, sessionID, method string, params, res
 	}
 }
 
+// Closed reports whether the connection is gone: Chrome exited, crashed or
+// dropped the WebSocket.
+func (c *Client) Closed() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.closed
+}
+
 // Close tears down the transport. Safe to call multiple times.
 func (c *Client) Close() error {
 	err := c.conn.Close()

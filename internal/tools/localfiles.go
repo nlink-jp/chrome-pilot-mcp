@@ -59,6 +59,13 @@ func (g *fileGrants) of(sessionID string) []string {
 	return append([]string(nil), g.roots[sessionID]...)
 }
 
+// reset forgets every session's grants: their sessions are gone.
+func (g *fileGrants) reset() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.roots = nil
+}
+
 func (g *fileGrants) drop(sessionID string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -205,7 +212,7 @@ func (m *Manager) refuseUngrantedSession(ctx context.Context, sessionID string) 
 		return nil
 	}
 	m.mu.Lock()
-	if m.client != nil {
+	if m.conn() != nil {
 		if err := m.refreshPagesLocked(ctx); err != nil {
 			m.mu.Unlock()
 			return err

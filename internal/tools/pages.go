@@ -75,7 +75,7 @@ func (m *Manager) newPage(ctx context.Context, args newPageArgs) (any, error) {
 	}
 	// Always create about:blank, then navigate through the common path so
 	// load waiting works (the session must be attached before the load).
-	err := m.client.Call(ctx, "", "Target.createTarget", map[string]any{"url": "about:blank"}, &res)
+	err := m.conn().Call(ctx, "", "Target.createTarget", map[string]any{"url": "about:blank"}, &res)
 	if err != nil {
 		m.mu.Unlock()
 		return nil, err
@@ -168,7 +168,7 @@ func (m *Manager) closePage(ctx context.Context, args closePageArgs) (any, error
 		return nil, mcptool.Errorf(toolerr.CodePageNotFound, "no page at index %d (have %d)", i, len(m.pages))
 	}
 	targetID := m.pages[i].targetID
-	if err := m.client.Call(ctx, "", "Target.closeTarget", map[string]any{"targetId": targetID}, nil); err != nil {
+	if err := m.conn().Call(ctx, "", "Target.closeTarget", map[string]any{"targetId": targetID}, nil); err != nil {
 		return nil, err
 	}
 	delete(m.pageEnabled, m.pages[i].sessionID)
@@ -232,7 +232,7 @@ func (m *Manager) navigateSession(ctx context.Context, sessionID, url string, ti
 	var res struct {
 		ErrorText string `json:"errorText"`
 	}
-	if err := m.client.Call(callCtx, sessionID, "Page.navigate", map[string]any{"url": url}, &res); err != nil {
+	if err := m.conn().Call(callCtx, sessionID, "Page.navigate", map[string]any{"url": url}, &res); err != nil {
 		return "", err
 	}
 	if res.ErrorText != "" {

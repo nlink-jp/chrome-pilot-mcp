@@ -35,7 +35,7 @@ func (m *Manager) resizePage(ctx context.Context, args resizePageArgs) (any, err
 	}
 	callCtx, cancel := context.WithTimeout(ctx, defaultCallTimeout)
 	defer cancel()
-	err = m.client.Call(callCtx, p.sessionID, "Emulation.setDeviceMetricsOverride", map[string]any{
+	err = m.conn().Call(callCtx, p.sessionID, "Emulation.setDeviceMetricsOverride", map[string]any{
 		"width": *args.Width, "height": *args.Height,
 		"deviceScaleFactor": 1, "mobile": false,
 	}, nil)
@@ -94,7 +94,7 @@ func (m *Manager) emulate(ctx context.Context, args emulateArgs) (any, error) {
 	default:
 		return nil, mcptool.Errorf(toolerr.CodeInvalidArguments, "colorScheme must be dark, light, or auto, got %q", args.ColorScheme)
 	}
-	err = m.client.Call(callCtx, sess, "Emulation.setEmulatedMedia", map[string]any{
+	err = m.conn().Call(callCtx, sess, "Emulation.setEmulatedMedia", map[string]any{
 		"features": []map[string]any{{"name": "prefers-color-scheme", "value": scheme}},
 	}, nil)
 	if err != nil {
@@ -107,7 +107,7 @@ func (m *Manager) emulate(ctx context.Context, args emulateArgs) (any, error) {
 	if rate <= 0 {
 		rate = 1
 	}
-	if err := m.client.Call(callCtx, sess, "Emulation.setCPUThrottlingRate", map[string]any{"rate": rate}, nil); err != nil {
+	if err := m.conn().Call(callCtx, sess, "Emulation.setCPUThrottlingRate", map[string]any{"rate": rate}, nil); err != nil {
 		return nil, err
 	}
 	applied["cpuThrottlingRate"] = rate
@@ -121,7 +121,7 @@ func (m *Manager) emulate(ctx context.Context, args emulateArgs) (any, error) {
 	if !ok {
 		return nil, mcptool.Errorf(toolerr.CodeInvalidArguments, "unknown networkConditions %q", args.NetworkConditions)
 	}
-	if err := m.client.Call(callCtx, sess, "Network.emulateNetworkConditions", preset, nil); err != nil {
+	if err := m.conn().Call(callCtx, sess, "Network.emulateNetworkConditions", preset, nil); err != nil {
 		return nil, err
 	}
 	applied["networkConditions"] = presetName
@@ -137,13 +137,13 @@ func (m *Manager) emulate(ctx context.Context, args emulateArgs) (any, error) {
 		geoParams = map[string]any{"latitude": lat, "longitude": lng, "accuracy": 1}
 		applied["geolocation"] = args.Geolocation
 	}
-	if err := m.client.Call(callCtx, sess, "Emulation.setGeolocationOverride", geoParams, nil); err != nil {
+	if err := m.conn().Call(callCtx, sess, "Emulation.setGeolocationOverride", geoParams, nil); err != nil {
 		return nil, err
 	}
 
 	// User agent: an empty value (omitted or "") clears the override, the
 	// same way an omitted viewport does.
-	if err := m.client.Call(callCtx, sess, "Emulation.setUserAgentOverride",
+	if err := m.conn().Call(callCtx, sess, "Emulation.setUserAgentOverride",
 		map[string]any{"userAgent": args.UserAgent}, nil); err != nil {
 		return nil, err
 	}
@@ -154,7 +154,7 @@ func (m *Manager) emulate(ctx context.Context, args emulateArgs) (any, error) {
 
 	// Viewport ("WxHxDPR[,mobile][,touch][,landscape]"; omitted clears).
 	if args.Viewport == "" {
-		if err := m.client.Call(callCtx, sess, "Emulation.clearDeviceMetricsOverride", nil, nil); err != nil {
+		if err := m.conn().Call(callCtx, sess, "Emulation.clearDeviceMetricsOverride", nil, nil); err != nil {
 			return nil, err
 		}
 		applied["viewport"] = "cleared"
@@ -163,10 +163,10 @@ func (m *Manager) emulate(ctx context.Context, args emulateArgs) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		if err := m.client.Call(callCtx, sess, "Emulation.setDeviceMetricsOverride", vp, nil); err != nil {
+		if err := m.conn().Call(callCtx, sess, "Emulation.setDeviceMetricsOverride", vp, nil); err != nil {
 			return nil, err
 		}
-		if err := m.client.Call(callCtx, sess, "Emulation.setTouchEmulationEnabled", map[string]any{"enabled": touch}, nil); err != nil {
+		if err := m.conn().Call(callCtx, sess, "Emulation.setTouchEmulationEnabled", map[string]any{"enabled": touch}, nil); err != nil {
 			return nil, err
 		}
 		applied["viewport"] = args.Viewport
@@ -184,7 +184,7 @@ func (m *Manager) emulate(ctx context.Context, args emulateArgs) (any, error) {
 			}
 		}
 		applied["extraHttpHeaders"] = fmt.Sprintf("%d header(s)", len(headers))
-		if err := m.client.Call(callCtx, sess, "Network.setExtraHTTPHeaders", map[string]any{"headers": headers}, nil); err != nil {
+		if err := m.conn().Call(callCtx, sess, "Network.setExtraHTTPHeaders", map[string]any{"headers": headers}, nil); err != nil {
 			return nil, err
 		}
 	}
