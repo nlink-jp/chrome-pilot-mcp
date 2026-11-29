@@ -52,9 +52,11 @@
   starts a new Chrome (or attaches again) and answers `browser_restarted`,
   retryable, saying that the old pages, uids, dialogs and recordings are gone
   — also when the first relaunch fails. A call during which Chrome goes
-  away is `browser_closed`, retryable. A Chrome whose connection was lost is
-  sent SIGTERM and given its grace before it is killed (it was killed after
-  10 s). A failed re-attach is `attach_failed` (it was
+  away (or whose write fails) is `browser_closed`, retryable. A Chrome whose
+  connection was lost is sent SIGTERM and given its grace before it is
+  killed (it was killed after 10 s); one sent `Browser.close` at shutdown is
+  given the grace first, and SIGTERM only if it does not finish. The crashed
+  Chrome's console messages and network requests stay readable by id. A failed re-attach is `attach_failed` (it was
   `browser_launch_failed`).
 - `emulate` checked a later argument only after applying the earlier ones (a
   bad `viewport` after `colorScheme: "dark"` left the page dark), and

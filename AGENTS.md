@@ -83,7 +83,9 @@ docs/{en,ja}/               # RFP; en has no suffix, ja uses *.ja.md
   connection is `m.client` (an `atomic.Pointer`); read it with `m.conn()`
   (never nil: a closed stub when there is none), never by holding a copy
   across calls. `restartPending` keeps the report until it is answered;
-  tools that read only records use `ensureIfStarted`.
+  tools that read only records use `ensureIfStarted`. After a CDP
+  `Browser.close`, end Chrome with `CloseAsked` (no signal on top of its own
+  shutdown); `Close` is for a Chrome that could not be asked (SIGTERM first).
 - **A launched Chrome outlives the call that launched it.** The protocol
   layer (nlink-jp/mcp, ADR-0009; served by mcptool, ADR-0010) cancels each call's ctx when the call
   returns, so `browser.Launch` starts Chrome with `exec.Command`, not
