@@ -5,7 +5,6 @@
 package tools
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,13 +15,15 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nlink-jp/mcptool"
+	"github.com/nlink-jp/mcptool/workdir"
 	"github.com/nlink-jp/pathguard"
+	pgwd "github.com/nlink-jp/pathguard/workdir"
 
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/browser"
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/cdp"
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/config"
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/toolerr"
-	"github.com/nlink-jp/chrome-pilot-mcp/internal/workdir"
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/ws"
 )
 
@@ -165,12 +166,12 @@ func (m *Manager) productionConnect(ctx context.Context) (*cdp.Client, *browser.
 		})
 	}
 	if err != nil {
-		return nil, nil, toolerr.New(toolerr.CodeBrowserLaunchFailed, err.Error())
+		return nil, nil, mcptool.NewError(toolerr.CodeBrowserLaunchFailed, err.Error())
 	}
 	conn, err := ws.Dial(ctx, br.WSURL)
 	if err != nil {
 		br.Close()
-		return nil, nil, toolerr.Newf(toolerr.CodeAttachFailed, "dial %s: %v", br.WSURL, err)
+		return nil, nil, mcptool.Errorf(toolerr.CodeAttachFailed, "dial %s: %v", br.WSURL, err)
 	}
 	return cdp.New(conn), br, nil
 }
@@ -395,7 +396,7 @@ func (m *Manager) selectedPageFor(ctx context.Context, navigating bool) (*pageSt
 	}
 	p := m.pageByTargetLocked(m.selected)
 	if p == nil {
-		return nil, toolerr.New(toolerr.CodePageNotFound, "no pages open; use new_page first")
+		return nil, mcptool.NewError(toolerr.CodePageNotFound, "no pages open; use new_page first")
 	}
 	// Before attaching: attaching turns the console and network collectors
 	// on, and a page showing a local file no grant covers must not feed them.
@@ -435,11 +436,14 @@ func (m *Manager) workDir(ctx context.Context, arg string) (string, error) {
 	return m.resolver().Resolve(ctx, arg)
 }
 
+// workDirRequiredHint ends the refusal of a call that names no work_dir.
+const workDirRequiredHint = "Results come back as paths, and a path you cannot open is worth nothing."
+
 // resolver builds the resolver for this moment: the places change while the
 // server runs (a browser is launched, a throwaway profile appears), and
 // nothing is cached.
 func (m *Manager) resolver() workdir.Resolver {
-	return workdir.NewResolverFor(m.protectedPlaces()...)
+	return workdir.New(pgwd.Options{Protected: m.protectedPlaces(), RequiredHint: workDirRequiredHint})
 }
 
 // protectedPlaces are the places no work_dir, file argument or write may reach
@@ -509,32 +513,19 @@ func mapErr(err error) error {
 	if err == nil {
 		return nil
 	}
-	var te *toolerr.Error
+	var te *mcptool.Error
 	if errors.As(err, &te) {
 		return err
 	}
 	var ce *cdp.Error
 	if errors.As(err, &ce) {
-		return toolerr.New(toolerr.CodeCDPError, ce.Message).WithDetails(map[string]any{
+		return mcptool.NewError(toolerr.CodeCDPError, ce.Message).WithDetails(map[string]any{
 			"method":   ce.Method,
 			"cdp_code": ce.Code,
 		})
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
-		return toolerr.New(toolerr.CodeTimeout, "operation timed out")
+		return mcptool.NewError(toolerr.CodeTimeout, "operation timed out")
 	}
 	return err
-}
-
-// decodeArgs strictly decodes JSON arguments (unknown fields are errors).
-func decodeArgs(raw json.RawMessage, into any) error {
-	if len(raw) == 0 {
-		return nil
-	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(into); err != nil {
-		return toolerr.Newf(toolerr.CodeInvalidArguments, "invalid arguments: %v", err)
-	}
-	return nil
 }

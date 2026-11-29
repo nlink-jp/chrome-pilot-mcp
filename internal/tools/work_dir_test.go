@@ -10,7 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nlink-jp/chrome-pilot-mcp/internal/mcpserver"
+	"github.com/nlink-jp/mcptool"
+
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/toolerr"
 )
 
@@ -46,8 +47,8 @@ func TestTakeScreenshotWorkDir(t *testing.T) {
 	var meta struct {
 		Path string `json:"path"`
 	}
-	raw := out.(mcpserver.RawResult)
-	if err := json.Unmarshal([]byte(raw.Content[0].Text), &meta); err != nil {
+	raw := blocksOf(t, out)
+	if err := json.Unmarshal([]byte(raw[0].Text), &meta); err != nil {
 		t.Fatalf("meta not JSON: %v", err)
 	}
 	if want := filepath.Join(perCall, "screenshots"); filepath.Dir(meta.Path) != want {
@@ -65,7 +66,7 @@ func TestWorkDirMustBeAbsolute(t *testing.T) {
 		m := newTestManager(t, Config{}, f)
 
 		_, err := callTool(t, m.takeScreenshot, `{"work_dir":`+quote(root)+`}`)
-		var te *toolerr.Error
+		var te *mcptool.Error
 		if !errors.As(err, &te) || te.Code != toolerr.CodeWorkDirInvalid {
 			t.Fatalf("take_screenshot %q: want work_dir_invalid, got %v", root, err)
 		}
@@ -192,7 +193,7 @@ func TestScreencastFilePathOutsideWorkDirIsRefusedAtStart(t *testing.T) {
 			f := newFakeChrome(t, "about:blank")
 			m := newTestManager(t, Config{}, f)
 			_, err := callTool(t, m.screencastStart, `{"filePath":`+quote(tc.filePath)+`,"work_dir":`+quote(perCall)+`}`)
-			var te *toolerr.Error
+			var te *mcptool.Error
 			if !errors.As(err, &te) || te.Code != toolerr.CodePathNotAllowed || te.Details["reason"] != "outside_work_dir" {
 				t.Fatalf("want path_not_allowed/outside_work_dir, got %v", err)
 			}

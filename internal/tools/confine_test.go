@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nlink-jp/mcptool"
+
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/browser"
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/toolerr"
 )
@@ -21,7 +23,7 @@ import (
 
 func wantPathRefused(t *testing.T, err error, reason string) {
 	t.Helper()
-	var te *toolerr.Error
+	var te *mcptool.Error
 	if !errors.As(err, &te) || te.Code != toolerr.CodePathNotAllowed {
 		t.Fatalf("want %s, got %v", toolerr.CodePathNotAllowed, err)
 	}
@@ -115,7 +117,7 @@ func TestScreencastStopRefusesALinkThatAppearedAfterStart(t *testing.T) {
 	}
 	feedOneFrame(t, m, f)
 	_, err := callTool(t, m.screencastStop, `{}`)
-	var te *toolerr.Error
+	var te *mcptool.Error
 	if !errors.As(err, &te) || te.Code != toolerr.CodeWorkspaceFailed {
 		t.Errorf("stop through a swapped-in link: want %s, got %v", toolerr.CodeWorkspaceFailed, err)
 	}
@@ -213,7 +215,7 @@ func TestScreenshotRefusesAScreenshotsLinkOutOfWorkDir(t *testing.T) {
 	}
 	m := newTestManager(t, Config{}, f)
 	_, err := callTool(t, m.takeScreenshot, `{"work_dir":`+quote(work)+`}`)
-	var te *toolerr.Error
+	var te *mcptool.Error
 	if !errors.As(err, &te) || te.Code != toolerr.CodeWorkspaceFailed {
 		t.Errorf("want %s, got %v", toolerr.CodeWorkspaceFailed, err)
 	}
@@ -336,7 +338,7 @@ func TestTheDrivenBrowsersProfileIsProtected(t *testing.T) {
 	_, err := callTool(t, m.uploadFile, `{"uid":"1_3","filePath":"chrome-pilot-mcp-profile-123/Default/Cookies","work_dir":`+quote(temp)+`}`)
 	wantPathRefused(t, err, "server_dir")
 	_, err = callTool(t, m.uploadFile, `{"uid":"1_3","filePath":"Default/Cookies","work_dir":`+quote(profile)+`}`)
-	var te *toolerr.Error
+	var te *mcptool.Error
 	if !errors.As(err, &te) || te.Code != toolerr.CodeWorkDirDenied {
 		t.Errorf("work_dir inside the driven profile: want %s, got %v", toolerr.CodeWorkDirDenied, err)
 	}
@@ -380,7 +382,7 @@ func TestAWorkDirInsideTheServerOwnDirectoryIsDeniedUnderAnySpelling(t *testing.
 	f := newFakeChrome(t, "https://example.com/")
 	m := newTestManager(t, Config{}, f)
 	_, err := callTool(t, m.screencastStart, `{"work_dir":`+quote(shouted)+`}`)
-	var te *toolerr.Error
+	var te *mcptool.Error
 	if !errors.As(err, &te) || te.Code != toolerr.CodeWorkDirDenied {
 		t.Fatalf("want %s, got %v", toolerr.CodeWorkDirDenied, err)
 	}
@@ -485,7 +487,7 @@ func TestAnUploadIsJudgedAsLeavingTheMachine(t *testing.T) {
 		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		var te *toolerr.Error
+		var te *mcptool.Error
 		if _, err := inputUnder(work, rel, r); !errors.As(err, &te) || te.Code != toolerr.CodePathNotAllowed {
 			t.Errorf("inputUnder(%s) = %v, want %s", rel, err, toolerr.CodePathNotAllowed)
 		}
@@ -577,7 +579,7 @@ func TestAMissingCredentialFileIsRefusedNotReportedMissing(t *testing.T) {
 	}
 	r := new(Manager).resolver()
 	for _, rel := range []string{"gcloud/credentials.db", "id_rsa"} {
-		var te *toolerr.Error
+		var te *mcptool.Error
 		if _, err := inputUnder(work, rel, r); !errors.As(err, &te) || te.Code != toolerr.CodePathNotAllowed {
 			t.Errorf("inputUnder(%s), missing: %v, want %s", rel, err, toolerr.CodePathNotAllowed)
 		}
@@ -599,7 +601,7 @@ func TestARelativeTempDirStillWorks(t *testing.T) {
 	if _, err := inputUnder(work, "report.pdf", r); err != nil {
 		t.Errorf("an ordinary upload with a relative TMPDIR: %v", err)
 	}
-	var te *toolerr.Error
+	var te *mcptool.Error
 	_, err := inputUnder(base, filepath.Join("tmp", "chrome-pilot-mcp-profile-1", "Default", "Cookies"), r)
 	if !errors.As(err, &te) || te.Code != toolerr.CodePathNotAllowed || te.Details["reason"] != "server_dir" {
 		t.Errorf("a throwaway profile's cookies with a relative TMPDIR: %v, want %s (server_dir)", err, toolerr.CodePathNotAllowed)
@@ -647,14 +649,14 @@ func TestAnUploadOutsideWorkDirSaysNothingAboutExistence(t *testing.T) {
 		filepath.Join(other, "tax-2025.pdf"), filepath.Join(other, "tax-2024.pdf"),
 		filepath.Join(other, "missing-dir", "tax-2024.pdf"),
 	} {
-		var te *toolerr.Error
+		var te *mcptool.Error
 		_, err := inputUnder(work, p, r)
 		if !errors.As(err, &te) || te.Code != toolerr.CodePathNotAllowed || te.Details["reason"] != "outside_work_dir" {
 			t.Errorf("inputUnder(%s) = %v, want %s (outside_work_dir)", p, err, toolerr.CodePathNotAllowed)
 		}
 	}
 	// Inside work_dir a missing file is still reported missing.
-	var te *toolerr.Error
+	var te *mcptool.Error
 	if _, err := inputUnder(work, "absent.pdf", r); !errors.As(err, &te) || te.Code != toolerr.CodeInvalidArguments {
 		t.Errorf("a missing file inside work_dir: %v, want %s", err, toolerr.CodeInvalidArguments)
 	}

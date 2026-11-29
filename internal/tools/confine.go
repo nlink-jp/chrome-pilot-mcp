@@ -11,8 +11,10 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/nlink-jp/mcptool"
+	"github.com/nlink-jp/mcptool/workdir"
+
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/toolerr"
-	"github.com/nlink-jp/chrome-pilot-mcp/internal/workdir"
 )
 
 // This file keeps a caller-named path inside the caller's work directory
@@ -55,13 +57,13 @@ func outputUnder(wsRoot, filePath string, r workdir.Resolver) (string, error) {
 	real, ok := resolveExisting(raw)
 	rel, err := filepath.Rel(wsRoot, real)
 	if !ok || err != nil || rel == "." || !filepath.IsLocal(rel) {
-		return "", toolerr.Newf(toolerr.CodePathNotAllowed,
+		return "", mcptool.Errorf(toolerr.CodePathNotAllowed,
 			"filePath %q is outside work_dir %q: files are written only under the work directory the call names — "+
 				"pass a path relative to it, or leave filePath out", filePath, wsRoot).
 			WithDetails(map[string]any{"reason": "outside_work_dir", "filePath": filePath, "work_dir": wsRoot})
 	}
 	if reason, why := r.LocalPath(raw, real); why != "" {
-		return "", toolerr.Newf(toolerr.CodePathNotAllowed, "filePath %q is refused: %s", filePath, why).
+		return "", mcptool.Errorf(toolerr.CodePathNotAllowed, "filePath %q is refused: %s", filePath, why).
 			WithDetails(map[string]any{"reason": reason, "filePath": filePath})
 	}
 	return rel, nil
@@ -86,11 +88,11 @@ func inputUnder(wsRoot, filePath string, r workdir.Resolver) (string, error) {
 	// and needs no existing file, and "no such file" versus "refused" would
 	// otherwise say whether a credential file exists.
 	if reason, why := r.OutboundPath(raw, raw); why != "" {
-		return "", toolerr.Newf(toolerr.CodePathNotAllowed, "filePath %q is refused: %s", filePath, why).
+		return "", mcptool.Errorf(toolerr.CodePathNotAllowed, "filePath %q is refused: %s", filePath, why).
 			WithDetails(map[string]any{"reason": reason, "filePath": filePath})
 	}
 	outside := func() error {
-		return toolerr.Newf(toolerr.CodePathNotAllowed,
+		return mcptool.Errorf(toolerr.CodePathNotAllowed,
 			"filePath %q is outside work_dir %q: a page can send what it is given anywhere, so only a file under "+
 				"the work directory is handed over — copy it there first", filePath, wsRoot).
 			WithDetails(map[string]any{"reason": "outside_work_dir", "filePath": filePath, "work_dir": wsRoot})
@@ -100,7 +102,7 @@ func inputUnder(wsRoot, filePath string, r workdir.Resolver) (string, error) {
 	// get the same answer.
 	where, ok := resolveExisting(raw)
 	if !ok {
-		return "", toolerr.Newf(toolerr.CodePathNotAllowed,
+		return "", mcptool.Errorf(toolerr.CodePathNotAllowed,
 			"filePath %q is refused: a symbolic link on the path cannot be followed safely", filePath).
 			WithDetails(map[string]any{"reason": "outside_work_dir", "filePath": filePath, "work_dir": wsRoot})
 	}
@@ -109,10 +111,10 @@ func inputUnder(wsRoot, filePath string, r workdir.Resolver) (string, error) {
 	}
 	real, err := filepath.EvalSymlinks(raw)
 	if err != nil {
-		return "", toolerr.Newf(toolerr.CodeInvalidArguments, "filePath: %v", err)
+		return "", mcptool.Errorf(toolerr.CodeInvalidArguments, "filePath: %v", err)
 	}
 	if reason, why := r.OutboundPath(raw, real); why != "" {
-		return "", toolerr.Newf(toolerr.CodePathNotAllowed, "filePath %q is refused: %s", filePath, why).
+		return "", mcptool.Errorf(toolerr.CodePathNotAllowed, "filePath %q is refused: %s", filePath, why).
 			WithDetails(map[string]any{"reason": reason, "filePath": filePath})
 	}
 	if !under(wsRoot, real) {
@@ -120,10 +122,10 @@ func inputUnder(wsRoot, filePath string, r workdir.Resolver) (string, error) {
 	}
 	fi, err := os.Stat(real)
 	if err != nil {
-		return "", toolerr.Newf(toolerr.CodeInvalidArguments, "filePath: %v", err)
+		return "", mcptool.Errorf(toolerr.CodeInvalidArguments, "filePath: %v", err)
 	}
 	if !fi.Mode().IsRegular() {
-		return "", toolerr.Newf(toolerr.CodeInvalidArguments, "filePath %q is not a regular file", filePath)
+		return "", mcptool.Errorf(toolerr.CodeInvalidArguments, "filePath %q is not a regular file", filePath)
 	}
 	return real, nil
 }
@@ -147,12 +149,12 @@ func under(dir, p string) bool {
 //     link to a file outside work_dir, or a symlink — is replaced rather than
 //     written through, and so is nothing planted at the temporary name.
 //
-// A refusal comes back as a *toolerr.Error; anything else is an I/O failure
+// A refusal comes back as a *mcptool.Error; anything else is an I/O failure
 // for the caller to report (writeFailure).
 func writeUnder(root *os.Root, rel string, r workdir.Resolver, write func(io.Writer) error) error {
 	dir := filepath.Dir(rel)
 	refuse := func(reason, why string) error {
-		return toolerr.Newf(toolerr.CodePathNotAllowed, "%s is refused: %s", rel, why).
+		return mcptool.Errorf(toolerr.CodePathNotAllowed, "%s is refused: %s", rel, why).
 			WithDetails(map[string]any{"reason": reason, "path": rel})
 	}
 	// Before anything is created: where the directory would be, links and all,
@@ -226,11 +228,11 @@ func createExclusive(root *os.Root, dir string) (string, *os.File, error) {
 // writeFailure turns a writeUnder error into the tool's error: a refusal as it
 // is, anything else as workspace_failed.
 func writeFailure(err error, what string) error {
-	var te *toolerr.Error
+	var te *mcptool.Error
 	if errors.As(err, &te) {
 		return te
 	}
-	return toolerr.Newf(toolerr.CodeWorkspaceFailed, "%s: %v", what, err)
+	return mcptool.Errorf(toolerr.CodeWorkspaceFailed, "%s: %v", what, err)
 }
 
 func firstErr(errs ...error) error {

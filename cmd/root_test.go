@@ -14,6 +14,7 @@ import (
 
 	"github.com/nlink-jp/mcp"
 	"github.com/nlink-jp/mcp/client"
+	"github.com/nlink-jp/mcptool/serve"
 
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/tools"
 )
@@ -101,7 +102,7 @@ func TestServeListsTools(t *testing.T) {
 }
 
 // TestServeSendsInstructions drives the served binary's entry point: what a
-// client opens must carry tools.Instructions. The mcpserver test proves the
+// client opens must carry tools.Instructions. mcptool's tests prove the
 // field is carried when set; this one proves the binary sets it.
 func TestServeSendsInstructions(t *testing.T) {
 	if tools.Instructions == "" {
@@ -113,16 +114,17 @@ func TestServeSendsInstructions(t *testing.T) {
 }
 
 // SIGINT and SIGTERM end the server through its ctx, even while stdin is
-// open (server-migration §2), and both are the ones registered: serve then
-// returns and its deferred Shutdown closes a launched Chrome. Before the
+// open (server-migration §2), and both are the ones registered: mcptool's
+// serve.Run then returns and the deferred Shutdown closes a launched Chrome
+// (ADR-0010). Before the
 // migration serve handled no signal, and SIGINT left Chrome and its
 // throwaway profile behind.
 func TestASignalEndsTheServer(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	orig := notifyContext
-	t.Cleanup(func() { notifyContext = orig })
+	orig := serve.NotifyContext
+	t.Cleanup(func() { serve.NotifyContext = orig })
 	var registered []os.Signal
-	notifyContext = func(parent context.Context, sigs ...os.Signal) (context.Context, context.CancelFunc) {
+	serve.NotifyContext = func(parent context.Context, sigs ...os.Signal) (context.Context, context.CancelFunc) {
 		registered = sigs
 		ctx, cancel := context.WithCancel(parent)
 		go func() { time.Sleep(100 * time.Millisecond); cancel() }() // the signal arrives

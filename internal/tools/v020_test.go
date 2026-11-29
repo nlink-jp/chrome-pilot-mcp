@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nlink-jp/mcptool"
+
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/toolerr"
 )
 
@@ -101,7 +103,7 @@ func TestWaitForSelectorTimeoutMessage(t *testing.T) {
 	m := newTestManager(t, Config{}, f)
 
 	_, err := callTool(t, m.waitFor, `{"selector":"#never","state":"visible","timeout":50}`)
-	var te *toolerr.Error
+	var te *mcptool.Error
 	if !errors.As(err, &te) || te.Code != toolerr.CodeTimeout {
 		t.Fatalf("want timeout, got %v", err)
 	}

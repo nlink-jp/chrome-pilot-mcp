@@ -10,8 +10,9 @@ automation surface of Google's
 [chrome-devtools-mcp](https://github.com/ChromeDevTools/chrome-devtools-mcp)
 as a single Go binary that speaks the Chrome DevTools Protocol (CDP)
 directly — no npm, no npx, no puppeteer, and no third-party Go modules
-either (the two modules it requires, nlink-jp/pathguard and nlink-jp/mcp, are
-this organization's own and use only the standard library).
+either (the three modules it requires, nlink-jp/pathguard, nlink-jp/mcp and
+nlink-jp/mcptool, are this organization's own and use only the standard
+library).
 
 ## Why
 
@@ -22,8 +23,9 @@ is built for environments where that is unacceptable:
 - **Single static binary** — nothing is fetched at install or run time
 - **No third-party Go modules** — `go.mod` requires only this
   organization's [nlink-jp/pathguard](https://github.com/nlink-jp/pathguard)
-  (path safety) and [nlink-jp/mcp](https://github.com/nlink-jp/mcp) (the MCP
-  protocol), both standard library only; the WebSocket
+  (path safety), [nlink-jp/mcp](https://github.com/nlink-jp/mcp) (the MCP
+  protocol) and [nlink-jp/mcptool](https://github.com/nlink-jp/mcptool) (the
+  tool conventions), all standard library only; the WebSocket
   client (RFC 6455, localhost/plaintext only) is implemented in-house
 - **Drives your installed Chrome** — launches it with a dedicated profile
   bound to `127.0.0.1`, or attaches to an existing debugging endpoint
@@ -198,6 +200,14 @@ module [nlink-jp/mcp](https://github.com/nlink-jp/mcp). SIGINT and SIGTERM close
 a launched Chrome and remove its throwaway profile before the server exits.
 Requests piped in are all answered before the server exits at end of input.
 ([ADR-0009](docs/en/adr/0009-mcp-through-nlink-jp-mcp.md))
+
+The tool conventions are the organization's module
+[nlink-jp/mcptool](https://github.com/nlink-jp/mcptool): every tool refuses an
+argument it does not declare (names match exactly, case included), a wrong
+type, or a required argument left out, before it runs, and the error names
+the argument in `details.argument` — `missing_argument` when it was left out,
+`invalid_arguments` when it is empty or whitespace only.
+([ADR-0010](docs/en/adr/0010-tool-conventions-through-mcptool.md))
 
 ## Configuration file
 

@@ -5,7 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nlink-jp/chrome-pilot-mcp/internal/mcpserver"
+	"github.com/nlink-jp/mcptool"
+
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/toolerr"
 )
 
@@ -82,7 +83,7 @@ func TestEmulateHeaderErrorShowsFormat(t *testing.T) {
 	m := newTestManager(t, Config{}, f)
 
 	_, err := callTool(t, m.emulate, `{"extraHttpHeaders":"X-Test: hello"}`)
-	var te *toolerr.Error
+	var te *mcptool.Error
 	if !errors.As(err, &te) || te.Code != toolerr.CodeInvalidArguments {
 		t.Fatalf("want invalid_arguments, got %v", err)
 	}
@@ -120,7 +121,7 @@ func TestSnapshotShowsCheckedState(t *testing.T) {
 	if err != nil {
 		t.Fatalf("take_snapshot: %v", err)
 	}
-	text := out.(mcpserver.RawResult).Content[0].Text
+	text := blocksOf(t, out)[0].Text
 
 	if !strings.Contains(text, `checkbox "agree" checked=true`) {
 		t.Errorf("ticked checkbox not reported:\n%s", text)
@@ -186,7 +187,7 @@ func TestNavigateStillFailsWhenNotLoaded(t *testing.T) {
 	m := newTestManager(t, Config{}, f)
 
 	_, err := callTool(t, m.navigatePage, `{"url":"https://slow.example/","timeout":50}`)
-	var te *toolerr.Error
+	var te *mcptool.Error
 	if !errors.As(err, &te) || te.Code != toolerr.CodeTimeout {
 		t.Fatalf("want timeout, got %v", err)
 	}

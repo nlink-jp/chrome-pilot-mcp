@@ -2,8 +2,9 @@ package tools
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
+
+	"github.com/nlink-jp/mcptool"
 
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/toolerr"
 )
@@ -11,17 +12,15 @@ import (
 // bodyCharBudget caps an inline response body.
 const bodyCharBudget = 50_000
 
-func (m *Manager) listNetworkRequests(ctx context.Context, raw json.RawMessage) (any, error) {
-	var args struct {
-		PageSize      int      `json:"pageSize"`
-		PageIdx       int      `json:"pageIdx"`
-		ResourceTypes []string `json:"resourceTypes"`
-		SinceReqID    int      `json:"sinceReqId"`
-		FailedOnly    bool     `json:"failedOnly"`
-	}
-	if err := decodeArgs(raw, &args); err != nil {
-		return nil, err
-	}
+type listNetworkRequestsArgs struct {
+	PageSize      int      `json:"pageSize"`
+	PageIdx       int      `json:"pageIdx"`
+	ResourceTypes []string `json:"resourceTypes"`
+	SinceReqID    int      `json:"sinceReqId"`
+	FailedOnly    bool     `json:"failedOnly"`
+}
+
+func (m *Manager) listNetworkRequests(ctx context.Context, args listNetworkRequestsArgs) (any, error) {
 	p, err := m.selectedPage(ctx)
 	if err != nil {
 		return nil, err
@@ -66,15 +65,13 @@ func (m *Manager) listNetworkRequests(ctx context.Context, raw json.RawMessage) 
 	return map[string]any{"total": total, "requests": reqs, "lastReqId": lastID}, nil
 }
 
-func (m *Manager) getNetworkRequest(ctx context.Context, raw json.RawMessage) (any, error) {
-	var args struct {
-		ReqID *int `json:"reqid"`
-	}
-	if err := decodeArgs(raw, &args); err != nil {
-		return nil, err
-	}
+type getNetworkRequestArgs struct {
+	ReqID *int `json:"reqid"`
+}
+
+func (m *Manager) getNetworkRequest(ctx context.Context, args getNetworkRequestArgs) (any, error) {
 	if args.ReqID == nil {
-		return nil, toolerr.New(toolerr.CodeMissingArgument, "reqid is required")
+		return nil, missing("reqid")
 	}
 
 	m.col.mu.Lock()
@@ -87,7 +84,7 @@ func (m *Manager) getNetworkRequest(ctx context.Context, raw json.RawMessage) (a
 	}
 	m.col.mu.Unlock()
 	if req == nil {
-		return nil, toolerr.Newf(toolerr.CodeInvalidArguments, "no network request with reqid %d (it may have been evicted)", *args.ReqID)
+		return nil, mcptool.Errorf(toolerr.CodeInvalidArguments, "no network request with reqid %d (it may have been evicted)", *args.ReqID)
 	}
 	// Read by id, not through selectedPage, so the local-file rule is
 	// applied here (ADR-0008): not from a page showing an ungranted local

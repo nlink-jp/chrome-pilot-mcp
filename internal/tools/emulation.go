@@ -7,19 +7,27 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/nlink-jp/mcptool"
+
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/toolerr"
 )
 
-func (m *Manager) resizePage(ctx context.Context, raw json.RawMessage) (any, error) {
-	var args struct {
-		Width  *int `json:"width"`
-		Height *int `json:"height"`
-	}
-	if err := decodeArgs(raw, &args); err != nil {
-		return nil, err
-	}
-	if args.Width == nil || args.Height == nil || *args.Width <= 0 || *args.Height <= 0 {
-		return nil, toolerr.New(toolerr.CodeInvalidArguments, "width and height are required positive integers")
+type resizePageArgs struct {
+	Width  *int `json:"width"`
+	Height *int `json:"height"`
+}
+
+func (m *Manager) resizePage(ctx context.Context, args resizePageArgs) (any, error) {
+	for _, d := range []struct {
+		name string
+		v    *int
+	}{{"width", args.Width}, {"height", args.Height}} {
+		if d.v == nil {
+			return nil, missing(d.name)
+		}
+		if *d.v <= 0 {
+			return nil, mcptool.Errorf(toolerr.CodeInvalidArguments, "%s must be a positive integer", d.name).With("argument", d.name)
+		}
 	}
 	p, err := m.selectedPage(ctx)
 	if err != nil {
@@ -56,19 +64,17 @@ var networkPresets = map[string]map[string]any{
 // including the ones that were reset. Reporting only what was passed made a
 // reset that had not happened look like it had (a user-agent override
 // survived `emulate {}` while its key vanished from the response).
-func (m *Manager) emulate(ctx context.Context, raw json.RawMessage) (any, error) {
-	var args struct {
-		ColorScheme       string  `json:"colorScheme"`
-		CPUThrottlingRate float64 `json:"cpuThrottlingRate"`
-		ExtraHTTPHeaders  *string `json:"extraHttpHeaders"`
-		Geolocation       string  `json:"geolocation"`
-		NetworkConditions string  `json:"networkConditions"`
-		UserAgent         string  `json:"userAgent"`
-		Viewport          string  `json:"viewport"`
-	}
-	if err := decodeArgs(raw, &args); err != nil {
-		return nil, err
-	}
+type emulateArgs struct {
+	ColorScheme       string  `json:"colorScheme"`
+	CPUThrottlingRate float64 `json:"cpuThrottlingRate"`
+	ExtraHTTPHeaders  *string `json:"extraHttpHeaders"`
+	Geolocation       string  `json:"geolocation"`
+	NetworkConditions string  `json:"networkConditions"`
+	UserAgent         string  `json:"userAgent"`
+	Viewport          string  `json:"viewport"`
+}
+
+func (m *Manager) emulate(ctx context.Context, args emulateArgs) (any, error) {
 	p, err := m.selectedPage(ctx)
 	if err != nil {
 		return nil, err
@@ -86,7 +92,7 @@ func (m *Manager) emulate(ctx context.Context, raw json.RawMessage) (any, error)
 	case "dark", "light":
 		scheme = args.ColorScheme
 	default:
-		return nil, toolerr.Newf(toolerr.CodeInvalidArguments, "colorScheme must be dark, light, or auto, got %q", args.ColorScheme)
+		return nil, mcptool.Errorf(toolerr.CodeInvalidArguments, "colorScheme must be dark, light, or auto, got %q", args.ColorScheme)
 	}
 	err = m.client.Call(callCtx, sess, "Emulation.setEmulatedMedia", map[string]any{
 		"features": []map[string]any{{"name": "prefers-color-scheme", "value": scheme}},
@@ -113,7 +119,7 @@ func (m *Manager) emulate(ctx context.Context, raw json.RawMessage) (any, error)
 	}
 	preset, ok := networkPresets[presetName]
 	if !ok {
-		return nil, toolerr.Newf(toolerr.CodeInvalidArguments, "unknown networkConditions %q", args.NetworkConditions)
+		return nil, mcptool.Errorf(toolerr.CodeInvalidArguments, "unknown networkConditions %q", args.NetworkConditions)
 	}
 	if err := m.client.Call(callCtx, sess, "Network.emulateNetworkConditions", preset, nil); err != nil {
 		return nil, err
@@ -173,7 +179,7 @@ func (m *Manager) emulate(ctx context.Context, raw json.RawMessage) (any, error)
 		headers := map[string]string{}
 		if *args.ExtraHTTPHeaders != "" {
 			if err := json.Unmarshal([]byte(*args.ExtraHTTPHeaders), &headers); err != nil {
-				return nil, toolerr.Newf(toolerr.CodeInvalidArguments,
+				return nil, mcptool.Errorf(toolerr.CodeInvalidArguments,
 					`extraHttpHeaders must be a JSON object string such as {"X-Custom":"value"}: %v`, err)
 			}
 		}
@@ -196,12 +202,12 @@ func orDefault(s, def string) string {
 func parseGeolocation(s string) (float64, float64, error) {
 	latS, lngS, ok := strings.Cut(s, ",")
 	if !ok {
-		return 0, 0, toolerr.Newf(toolerr.CodeInvalidArguments, "geolocation must be <latitude>,<longitude>, got %q", s)
+		return 0, 0, mcptool.Errorf(toolerr.CodeInvalidArguments, "geolocation must be <latitude>,<longitude>, got %q", s)
 	}
 	lat, err1 := strconv.ParseFloat(strings.TrimSpace(latS), 64)
 	lng, err2 := strconv.ParseFloat(strings.TrimSpace(lngS), 64)
 	if err1 != nil || err2 != nil || lat < -90 || lat > 90 || lng < -180 || lng > 180 {
-		return 0, 0, toolerr.Newf(toolerr.CodeInvalidArguments, "geolocation out of range: %q", s)
+		return 0, 0, mcptool.Errorf(toolerr.CodeInvalidArguments, "geolocation out of range: %q", s)
 	}
 	return lat, lng, nil
 }
@@ -211,7 +217,7 @@ func parseEmulatedViewport(s string) (map[string]any, bool, error) {
 	parts := strings.Split(s, ",")
 	dims := strings.Split(parts[0], "x")
 	if len(dims) < 2 || len(dims) > 3 {
-		return nil, false, toolerr.Newf(toolerr.CodeInvalidArguments, "viewport must be WxH[xDPR][,mobile][,touch][,landscape], got %q", s)
+		return nil, false, mcptool.Errorf(toolerr.CodeInvalidArguments, "viewport must be WxH[xDPR][,mobile][,touch][,landscape], got %q", s)
 	}
 	w, err1 := strconv.Atoi(dims[0])
 	h, err2 := strconv.Atoi(dims[1])
@@ -221,7 +227,7 @@ func parseEmulatedViewport(s string) (map[string]any, bool, error) {
 		dpr, err3 = strconv.ParseFloat(dims[2], 64)
 	}
 	if err1 != nil || err2 != nil || err3 != nil || w <= 0 || h <= 0 || dpr <= 0 {
-		return nil, false, toolerr.Newf(toolerr.CodeInvalidArguments, "bad viewport dimensions in %q", s)
+		return nil, false, mcptool.Errorf(toolerr.CodeInvalidArguments, "bad viewport dimensions in %q", s)
 	}
 	mobile, touch, landscape := false, false, false
 	for _, flag := range parts[1:] {
@@ -234,7 +240,7 @@ func parseEmulatedViewport(s string) (map[string]any, bool, error) {
 			landscape = true
 		case "":
 		default:
-			return nil, false, toolerr.Newf(toolerr.CodeInvalidArguments, "unknown viewport flag %q in %q", flag, s)
+			return nil, false, mcptool.Errorf(toolerr.CodeInvalidArguments, "unknown viewport flag %q in %q", flag, s)
 		}
 	}
 	vp := map[string]any{

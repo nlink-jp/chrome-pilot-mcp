@@ -9,14 +9,17 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/nlink-jp/mcptool"
+	"github.com/nlink-jp/mcptool/tooltest"
+
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/browser"
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/cdp"
-	"github.com/nlink-jp/chrome-pilot-mcp/internal/mcpserver"
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/toolerr"
 )
 
@@ -268,10 +271,64 @@ func ctxT(t *testing.T) context.Context {
 	return ctx
 }
 
-// callTool goes through wrap() so error mapping is exercised too.
-func callTool(t *testing.T, f toolFunc, args string) (any, error) {
+// callTool runs a handler the way the server does: args are decoded into
+// its argument struct (unknown names refused, as mcptool refuses them), and
+// the call goes through wrap so error mapping is exercised too. A handler
+// that takes no arguments is called through wrap0.
+func callTool(t *testing.T, f any, args string) (any, error) {
 	t.Helper()
-	return wrap(f)(ctxT(t), json.RawMessage(args))
+	ctx := ctxT(t)
+	if g, ok := f.(func(context.Context) (any, error)); ok {
+		return wrap0(g)(ctx)
+	}
+	v := reflect.ValueOf(f)
+	if v.Kind() != reflect.Func || v.Type().NumIn() != 2 || v.Type().NumOut() != 2 {
+		t.Fatalf("callTool: %T is not a tool handler", f)
+	}
+	p := reflect.New(v.Type().In(1))
+	dec := json.NewDecoder(strings.NewReader(args))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(p.Interface()); err != nil {
+		t.Fatalf("callTool: args %s: %v", args, err)
+	}
+	r := v.Call([]reflect.Value{reflect.ValueOf(ctx), p.Elem()})
+	err, _ := r[1].Interface().(error)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	return r[0].Interface(), nil
+}
+
+// blocksOf returns the blocks a handler answered with, as a client reads
+// them: the result is served by a throwaway tool through mcptool, so what is
+// checked is what goes out.
+func blocksOf(t *testing.T, out any) []mcptool.Block {
+	t.Helper()
+	c, ok := out.(mcptool.Content)
+	if !ok {
+		t.Fatalf("the result is %T, not blocks", out)
+	}
+	cl := tooltest.Open(t, func(t testing.TB) *mcptool.Server {
+		ms, err := mcptool.New(mcptool.Info{Name: "blocks", Version: "test"}, mcptool.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := mcptool.AddNoArgs(ms, mcptool.Tool{Name: "echo", Description: "echo",
+			InputSchema: json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`)},
+			func(context.Context) (any, error) { return c, nil }); err != nil {
+			t.Fatal(err)
+		}
+		return ms
+	})
+	var bs []mcptool.Block
+	for _, raw := range tooltest.Call(t, cl, "echo", `{}`).Content {
+		var b mcptool.Block
+		if err := json.Unmarshal(raw, &b); err != nil {
+			t.Fatal(err)
+		}
+		bs = append(bs, b)
+	}
+	return bs
 }
 
 // ---- tests ----
@@ -330,7 +387,7 @@ func TestNavigateErrorText(t *testing.T) {
 	m := newTestManager(t, Config{}, f)
 
 	_, err := callTool(t, m.navigatePage, `{"url":"https://nope.invalid/"}`)
-	var te *toolerr.Error
+	var te *mcptool.Error
 	if !errors.As(err, &te) || te.Code != toolerr.CodeCDPError {
 		t.Fatalf("want cdp_error, got %v", err)
 	}
@@ -347,7 +404,7 @@ func TestNavigateTimeout(t *testing.T) {
 	m := newTestManager(t, Config{}, f)
 
 	_, err := callTool(t, m.navigatePage, `{"url":"https://slow.example/","timeout":50}`)
-	var te *toolerr.Error
+	var te *mcptool.Error
 	if !errors.As(err, &te) || te.Code != toolerr.CodeTimeout {
 		t.Fatalf("want timeout error, got %v", err)
 	}
@@ -411,7 +468,7 @@ func TestWaitForTimeout(t *testing.T) {
 	m := newTestManager(t, Config{}, f)
 
 	_, err := callTool(t, m.waitFor, `{"text":"never","timeout":50}`)
-	var te *toolerr.Error
+	var te *mcptool.Error
 	if !errors.As(err, &te) || te.Code != toolerr.CodeTimeout {
 		t.Fatalf("want timeout, got %v", err)
 	}
@@ -451,7 +508,7 @@ func TestEvaluateScriptException(t *testing.T) {
 	m := newTestManager(t, Config{}, f)
 
 	_, err := callTool(t, m.evaluateScript, `{"function":"() => { throw new Error('boom') }"}`)
-	var te *toolerr.Error
+	var te *mcptool.Error
 	if !errors.As(err, &te) || te.Code != toolerr.CodeScriptFailed {
 		t.Fatalf("want script_failed, got %v", err)
 	}
@@ -479,19 +536,19 @@ func TestTakeScreenshot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("take_screenshot: %v", err)
 	}
-	raw := out.(mcpserver.RawResult)
-	if len(raw.Content) != 2 {
-		t.Fatalf("want text+image blocks, got %d", len(raw.Content))
+	raw := blocksOf(t, out)
+	if len(raw) != 2 {
+		t.Fatalf("want text+image blocks, got %d", len(raw))
 	}
-	if raw.Content[1].Type != "image" || raw.Content[1].MimeType != "image/png" {
-		t.Errorf("image block = %+v", raw.Content[1])
+	if raw[1].Type != "image" || raw[1].MimeType != "image/png" {
+		t.Errorf("image block = %+v", raw[1])
 	}
 
 	var meta struct {
 		Path  string `json:"path"`
 		Bytes int    `json:"bytes"`
 	}
-	if err := json.Unmarshal([]byte(raw.Content[0].Text), &meta); err != nil {
+	if err := json.Unmarshal([]byte(raw[0].Text), &meta); err != nil {
 		t.Fatalf("meta not JSON: %v", err)
 	}
 	if !strings.HasPrefix(meta.Path, ws) {
@@ -508,7 +565,7 @@ func TestTakeScreenshotBadFormat(t *testing.T) {
 	m := newTestManager(t, Config{}, f)
 
 	_, err := callTool(t, m.takeScreenshot, `{"work_dir":`+quote(resolvedTempDir(t))+`,"format":"webp"}`)
-	var te *toolerr.Error
+	var te *mcptool.Error
 	if !errors.As(err, &te) || te.Code != toolerr.CodeInvalidArguments {
 		t.Fatalf("want invalid_arguments, got %v", err)
 	}
@@ -534,7 +591,7 @@ func TestTakeSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("take_snapshot: %v", err)
 	}
-	text := out.(mcpserver.RawResult).Content[0].Text
+	text := blocksOf(t, out)[0].Text
 
 	if !strings.Contains(text, "url: https://example.com/") {
 		t.Errorf("missing url header:\n%s", text)
@@ -554,17 +611,6 @@ func TestTakeSnapshot(t *testing.T) {
 	defer m.mu.Unlock()
 	if got := m.uids["1_2"].backendNodeID; got != 101 {
 		t.Errorf("uid 1_2 backend node = %d, want 101", got)
-	}
-}
-
-func TestStrictArgsRejected(t *testing.T) {
-	f := newFakeChrome(t, "about:blank")
-	m := newTestManager(t, Config{}, f)
-
-	_, err := callTool(t, m.navigatePage, `{"url":"https://x.example/","typo":true}`)
-	var te *toolerr.Error
-	if !errors.As(err, &te) || te.Code != toolerr.CodeInvalidArguments {
-		t.Fatalf("want invalid_arguments for unknown field, got %v", err)
 	}
 }
 

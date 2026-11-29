@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/nlink-jp/mcptool"
+
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/toolerr"
 )
 
@@ -66,7 +68,7 @@ func (m *Manager) rendererCall(ctx context.Context, sessionID, method string, pa
 		return err
 	}
 	if d != nil {
-		return toolerr.Newf(toolerr.CodeDialogOpen,
+		return mcptool.Errorf(toolerr.CodeDialogOpen,
 			"a %s dialog is open and the page is blocked; call handle_dialog to continue", d.Type).
 			WithDetails(map[string]any{
 				"dialogType": d.Type,

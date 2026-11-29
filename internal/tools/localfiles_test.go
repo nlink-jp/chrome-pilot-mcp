@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nlink-jp/mcptool"
+
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/toolerr"
 )
 
@@ -158,7 +160,7 @@ func TestAPageShowingAnUngrantedLocalFileIsOffLimits(t *testing.T) {
 		"take_screenshot": func() (any, error) { return callTool(t, m.takeScreenshot, `{"work_dir":`+quote(work)+`}`) },
 	} {
 		_, err := call()
-		var te *toolerr.Error
+		var te *mcptool.Error
 		if !errors.As(err, &te) || te.Code != toolerr.CodePathNotAllowed {
 			t.Errorf("%s on a page showing an ungranted local file: %v, want %s", name, err, toolerr.CodePathNotAllowed)
 		}
@@ -342,7 +344,7 @@ func TestAURLWithControlCharactersIsRefused(t *testing.T) {
 	for _, url := range []string{"fi\tle://" + outside, "\x01file://" + outside, "file://" + outside + "\n"} {
 		body, _ := json.Marshal(map[string]string{"url": url, "work_dir": work})
 		_, err := callTool(t, m.navigatePage, string(body))
-		var te *toolerr.Error
+		var te *mcptool.Error
 		if !errors.As(err, &te) || te.Code != toolerr.CodePathNotAllowed {
 			t.Errorf("navigate_page(%q) = %v, want %s", url, err, toolerr.CodePathNotAllowed)
 		}

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nlink-jp/mcptool"
+
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/toolerr"
 )
 
@@ -106,7 +108,7 @@ func TestNavigationBlockedAtToolLayer(t *testing.T) {
 	m := newTestManager(t, Config{AllowHosts: []string{"example.com"}}, f)
 
 	_, err := callTool(t, m.navigatePage, `{"url":"https://evil.test/"}`)
-	var te *toolerr.Error
+	var te *mcptool.Error
 	if !errors.As(err, &te) || te.Code != toolerr.CodeHostNotAllowed {
 		t.Fatalf("want host_not_allowed, got %v", err)
 	}
@@ -127,7 +129,7 @@ func TestNewPageBlockedAtToolLayer(t *testing.T) {
 	m := newTestManager(t, Config{BlockHosts: []string{"evil.test"}}, f)
 
 	_, err := callTool(t, m.newPage, `{"url":"https://evil.test/"}`)
-	var te *toolerr.Error
+	var te *mcptool.Error
 	if !errors.As(err, &te) || te.Code != toolerr.CodeHostNotAllowed {
 		t.Fatalf("want host_not_allowed, got %v", err)
 	}

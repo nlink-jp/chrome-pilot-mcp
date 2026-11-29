@@ -12,16 +12,15 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"os/signal"
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
+
+	"github.com/nlink-jp/mcptool"
+	"github.com/nlink-jp/mcptool/serve"
 
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/config"
-	"github.com/nlink-jp/chrome-pilot-mcp/internal/mcpserver"
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/tools"
-	"github.com/nlink-jp/chrome-pilot-mcp/internal/transport"
 )
 
 // Version is overridden at build time via -ldflags "-X .../cmd.Version=<vX.Y.Z>".
@@ -61,7 +60,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
-	return serve(cfg, stdin, stdout, stderr)
+	return serveMCP(cfg, stdin, stdout, stderr)
 }
 
 // buildConfig parses flags, loads config.toml, and merges them into the
@@ -207,30 +206,39 @@ func parseViewport(s string) (int, int, error) {
 	return w, h, nil
 }
 
-func serve(cfg tools.Config, stdin io.Reader, stdout, stderr io.Writer) int {
+// serveMCP serves the tools over stdin and stdout until EOF or a signal.
+func serveMCP(cfg tools.Config, stdin io.Reader, stdout, stderr io.Writer) int {
 	// MCP owns stdout; all logging goes to stderr.
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
-	tr := transport.NewStdioTransport(stdin, stdout)
-	srv := mcpserver.New("chrome-pilot-mcp", Version, tr, logger)
-	srv.SetInstructions(tools.Instructions)
-
 	m := tools.NewManager(cfg, logger)
 	defer m.Shutdown()
-	tools.RegisterAll(srv, m)
-
-	// SIGINT and SIGTERM cancel the server's ctx, so Serve returns and the
-	// deferred Shutdown closes a launched Chrome and removes its throwaway
-	// profile; without a handler the signal ended the process and left both.
-	ctx, stop := notifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	// Serve returns nil for EOF and for a signal's cancellation.
-	if err := srv.Serve(ctx); err != nil {
+	srv, err := newServer(logger, m)
+	if err != nil {
+		logger.Error("register", "err", err)
+		return 1
+	}
+	// serve.Run cancels the server's ctx on SIGINT and SIGTERM and returns
+	// nil for EOF and for the signal, so the deferred Shutdown closes a
+	// launched Chrome and removes its throwaway profile; without a handler the
+	// signal ended the process and left both (ADR-0010).
+	if err := serve.Run(context.Background(), srv, serve.Options{Stdin: stdin, Stdout: stdout, Logger: logger}); err != nil {
 		logger.Error("serve", "err", err)
 		return 1
 	}
 	return 0
 }
 
-// notifyContext is signal.NotifyContext; a test stands in for it to see
-// which signals end the server.
-var notifyContext = signal.NotifyContext
+// newServer is the one place the MCP server is built: mcptool's defaults
+// (one call at a time, a queue of 256) are the values this server always ran
+// with (ADR-0009, ADR-0010).
+func newServer(logger *slog.Logger, m *tools.Manager) (*mcptool.Server, error) {
+	srv, err := mcptool.New(mcptool.Info{Name: "chrome-pilot-mcp", Version: Version, Instructions: tools.Instructions},
+		mcptool.Options{Logger: logger})
+	if err != nil {
+		return nil, err
+	}
+	if err := tools.RegisterAll(srv, m); err != nil {
+		return nil, err
+	}
+	return srv, nil
+}

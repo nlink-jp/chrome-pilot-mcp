@@ -9,7 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nlink-jp/chrome-pilot-mcp/internal/mcpserver"
+	"github.com/nlink-jp/mcptool"
+
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/toolerr"
 )
 
@@ -46,7 +47,7 @@ func TestClickOnDialogReturnsPromptly(t *testing.T) {
 		t.Errorf("click took %v; it must return as soon as the dialog opens", elapsed)
 	}
 
-	body := out.(mcpserver.RawResult).Content[0].Text
+	body := blocksOf(t, out)[0].Text
 	var res map[string]any
 	if err := json.Unmarshal([]byte(body), &res); err != nil {
 		t.Fatalf("result not JSON: %s", body)
@@ -75,7 +76,7 @@ func TestClickSkipsSnapshotWhileDialogOpen(t *testing.T) {
 	if err != nil {
 		t.Fatalf("click: %v", err)
 	}
-	if blocks := out.(mcpserver.RawResult).Content; len(blocks) != 1 {
+	if blocks := blocksOf(t, out); len(blocks) != 1 {
 		t.Errorf("expected only the result block while blocked, got %d", len(blocks))
 	}
 }
@@ -100,8 +101,8 @@ func TestSecondActionWhileDialogOpen(t *testing.T) {
 	if f.callCount("Input.dispatchMouseEvent") != before {
 		t.Errorf("must not dispatch input into a blocked renderer")
 	}
-	if !strings.Contains(out.(mcpserver.RawResult).Content[0].Text, `"type":"alert"`) {
-		t.Errorf("result should describe the open dialog: %s", out.(mcpserver.RawResult).Content[0].Text)
+	if !strings.Contains(blocksOf(t, out)[0].Text, `"type":"alert"`) {
+		t.Errorf("result should describe the open dialog: %s", blocksOf(t, out)[0].Text)
 	}
 }
 
@@ -146,7 +147,7 @@ func TestNormalClickUnaffected(t *testing.T) {
 	if err != nil {
 		t.Fatalf("click: %v", err)
 	}
-	body := out.(mcpserver.RawResult).Content[0].Text
+	body := blocksOf(t, out)[0].Text
 	if strings.Contains(body, "dialogOpen") {
 		t.Errorf("no dialog was open; result must not mention one: %s", body)
 	}
@@ -198,7 +199,7 @@ func TestActionsWithDialogAlreadyOpenFailFast(t *testing.T) {
 			if elapsed := time.Since(start); elapsed > 3*time.Second {
 				t.Errorf("%s took %v; an open dialog must be reported, not waited out", tc.name, elapsed)
 			}
-			var te *toolerr.Error
+			var te *mcptool.Error
 			if !errors.As(err, &te) || te.Code != toolerr.CodeDialogOpen {
 				t.Fatalf("%s: want dialog_open, got %v", tc.name, err)
 			}

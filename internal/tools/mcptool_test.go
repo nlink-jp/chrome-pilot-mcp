@@ -1,0 +1,137 @@
+package tools
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/nlink-jp/mcptool/tooltest"
+)
+
+// Every tool refuses an argument it does not declare, by name, before it
+// runs (organization ADR-021 §4): an unknown name and a declared name spelt
+// in another case are both refused as invalid_arguments, and Chrome is never
+// reached. Before ADR-0010 a name in another case was accepted.
+func TestEveryToolRefusesAnUndeclaredArgumentByName(t *testing.T) {
+	f := newFakeChrome(t, "about:blank")
+	m := newTestManager(t, Config{}, f)
+	cl := tooltest.Open(t, testServer(m))
+	tools := registeredTools(t)
+	for _, tool := range tools {
+		for _, c := range []struct{ args, name string }{
+			{`{"no_such_argument":1}`, "no_such_argument"},
+			{`{"Work_dir":"/tmp"}`, "Work_dir"},
+		} {
+			r := tooltest.Call(t, cl, tool.Name, c.args)
+			te, ok := tooltest.ToolError(r)
+			if !ok || te.Code != "invalid_arguments" || te.Details["argument"] != c.name {
+				t.Errorf("%s %s: %+v", tool.Name, c.args, te)
+			}
+		}
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.calls) != 0 {
+		t.Errorf("a refused call reached Chrome: %v", f.calls)
+	}
+}
+
+// ADR-030 §7: the real tools against the three probe clients, and ADR-021
+// §10's schema contract.
+func TestTheProbesAndTheSchemaContract(t *testing.T) {
+	f := newFakeChrome(t, "about:blank")
+	build := testServer(newTestManager(t, Config{}, f))
+	tooltest.ProbeMatrix(t, build)
+	tooltest.SchemaContract(t, build(t), tooltest.Contract{})
+}
+
+// A tool's result goes out on one line with < > & as written (ADR-0010).
+func TestResultsAreWrittenUnescaped(t *testing.T) {
+	f := newFakeChrome(t, "https://x.test/?q=<b>&r=1")
+	cl := tooltest.Open(t, testServer(newTestManager(t, Config{}, f)))
+	r := tooltest.Call(t, cl, "list_pages", `{}`)
+	text := string(r.Content[0])
+	if r.IsError || !strings.Contains(text, "q=<b>&r=1") || strings.Contains(text, "u003c") || strings.Contains(text, "u0026") {
+		t.Errorf("isError %v, %s", r.IsError, text)
+	}
+}
+
+// Every refusal made before Chrome is asked, answered whole: code, message
+// and details. A required argument left out is mcptool's missing_argument; a
+// present one that says nothing (empty, whitespace) is invalid_arguments, both
+// naming the argument (ADR-0010). None of them reaches Chrome.
+func TestRefusalsAreAnsweredWhole(t *testing.T) {
+	f := newFakeChrome(t, "about:blank")
+	cl := tooltest.Open(t, testServer(newTestManager(t, Config{}, f)))
+	for _, tc := range []struct{ tool, args, want string }{
+		{"click", `{}`, `{"code":"missing_argument","message":"missing required argument \"uid\"","details":{"argument":"uid"}}`},
+		{"click", `{"uid":""}`, `{"code":"invalid_arguments","message":"uid is required","details":{"argument":"uid"}}`},
+		{"hover", `{"uid":"  "}`, `{"code":"invalid_arguments","message":"uid is required","details":{"argument":"uid"}}`},
+		{"drag", `{"from_uid":"1_1","to_uid":"\t"}`, `{"code":"invalid_arguments","message":"to_uid is required","details":{"argument":"to_uid"}}`},
+		{"fill", `{"uid":"1_1"}`, `{"code":"missing_argument","message":"missing required argument \"value\"","details":{"argument":"value"}}`},
+		{"fill_form", `{"elements":[]}`, `{"code":"invalid_arguments","message":"elements is empty; name at least one element to fill","details":{"argument":"elements"}}`},
+		{"fill_form", `{"elements":[{"uid":" ","value":"x"}]}`, `{"code":"invalid_arguments","message":"elements[0].uid is required","details":{"argument":"elements"}}`},
+		{"type_text", `{}`, `{"code":"missing_argument","message":"missing required argument \"text\"","details":{"argument":"text"}}`},
+		{"press_key", `{"key":""}`, `{"code":"invalid_arguments","message":"key is required","details":{"argument":"key"}}`},
+		{"evaluate_script", `{"function":" "}`, `{"code":"invalid_arguments","message":"function is required","details":{"argument":"function"}}`},
+		{"navigate_page", `{"url":""}`, `{"code":"invalid_arguments","message":"url is required","details":{"argument":"url"}}`},
+		{"select_page", `{}`, `{"code":"missing_argument","message":"missing required argument \"pageIdx\"","details":{"argument":"pageIdx"}}`},
+		{"wait_for", `{}`, `{"code":"missing_argument","message":"one of text or selector is required","details":{"one_of":["text","selector"]}}`},
+		{"wait_for", `{"text":"a","selector":"b"}`, `{"code":"invalid_arguments","message":"text and selector are mutually exclusive","details":{"one_of":["text","selector"]}}`},
+		{"wait_for", `{"selector":"  "}`, `{"code":"invalid_arguments","message":"selector is required","details":{"argument":"selector"}}`},
+		{"resize_page", `{"width":0,"height":600}`, `{"code":"invalid_arguments","message":"width must be a positive integer","details":{"argument":"width"}}`},
+		{"upload_file", `{"uid":"1_1","filePath":" ","work_dir":"/tmp"}`, `{"code":"invalid_arguments","message":"filePath is required","details":{"argument":"filePath"}}`},
+		{"get_console_message", `{"msgid":"1"}`, `{"code":"invalid_arguments","message":"argument \"msgid\" must be an integer","details":{"argument":"msgid"}}`},
+	} {
+		r := tooltest.Call(t, cl, tc.tool, tc.args)
+		var b struct{ Text string }
+		_ = json.Unmarshal(r.Content[0], &b)
+		if !r.IsError || b.Text != tc.want {
+			t.Errorf("%s %s:\n got %s\nwant %s", tc.tool, tc.args, b.Text, tc.want)
+		}
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.calls) != 0 {
+		t.Errorf("a refusal reached Chrome: %v", f.calls)
+	}
+}
+
+// The work directory reaches a handler through mcptool's resolver (ADR-0010,
+// migration policy §2.4): a call that names it only in _meta works there,
+// the argument wins over _meta, and a call with neither is
+// work_dir_required with the hint this server always gave. A required
+// work_dir in the schema does not turn the _meta-only call away.
+func TestTheWorkDirComesFromTheArgumentOrMeta(t *testing.T) {
+	f := newFakeChrome(t, "about:blank")
+	f.overrides["Page.captureScreenshot"] = func(string, map[string]any) (any, string) {
+		return map[string]any{"data": "iVBORw0KGgo="}, ""
+	}
+	cl := tooltest.Open(t, testServer(newTestManager(t, Config{}, f)))
+	call := func(args string, meta map[string]any) (map[string]any, string) {
+		t.Helper()
+		r, err := cl.CallTool(ctxT(t), "take_screenshot", json.RawMessage(args), meta)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var b struct{ Text string }
+		_ = json.Unmarshal(r.Content[0], &b)
+		if r.IsError {
+			return nil, b.Text
+		}
+		var m map[string]any
+		_ = json.Unmarshal([]byte(b.Text), &m)
+		return m, ""
+	}
+	byMeta, byArg := resolvedTempDir(t), resolvedTempDir(t)
+	if m, e := call(`{}`, map[string]any{"jp.nlink/work_dir": byMeta}); e != "" || !strings.HasPrefix(m["path"].(string), byMeta+"/") {
+		t.Errorf("_meta only: %v %s", m, e)
+	}
+	if m, e := call(`{"work_dir":`+quote(byArg)+`}`, map[string]any{"jp.nlink/work_dir": byMeta}); e != "" || !strings.HasPrefix(m["path"].(string), byArg+"/") {
+		t.Errorf("argument and _meta: %v %s", m, e)
+	}
+	_, e := call(`{}`, nil)
+	if e != `{"code":"work_dir_required","message":"work_dir is required: pass the absolute path of a directory you can read back (your session or working directory). Results come back as paths, and a path you cannot open is worth nothing."}` {
+		t.Errorf("neither: %s", e)
+	}
+}

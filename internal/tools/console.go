@@ -2,21 +2,20 @@ package tools
 
 import (
 	"context"
-	"encoding/json"
+
+	"github.com/nlink-jp/mcptool"
 
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/toolerr"
 )
 
-func (m *Manager) listConsoleMessages(ctx context.Context, raw json.RawMessage) (any, error) {
-	var args struct {
-		PageSize   int      `json:"pageSize"`
-		PageIdx    int      `json:"pageIdx"`
-		Types      []string `json:"types"`
-		SinceMsgID int      `json:"sinceMsgId"`
-	}
-	if err := decodeArgs(raw, &args); err != nil {
-		return nil, err
-	}
+type listConsoleMessagesArgs struct {
+	PageSize   int      `json:"pageSize"`
+	PageIdx    int      `json:"pageIdx"`
+	Types      []string `json:"types"`
+	SinceMsgID int      `json:"sinceMsgId"`
+}
+
+func (m *Manager) listConsoleMessages(ctx context.Context, args listConsoleMessagesArgs) (any, error) {
 	p, err := m.selectedPage(ctx)
 	if err != nil {
 		return nil, err
@@ -60,15 +59,13 @@ func (m *Manager) listConsoleMessages(ctx context.Context, raw json.RawMessage) 
 	return map[string]any{"total": total, "messages": msgs, "lastMsgId": lastID}, nil
 }
 
-func (m *Manager) getConsoleMessage(ctx context.Context, raw json.RawMessage) (any, error) {
-	var args struct {
-		MsgID *int `json:"msgid"`
-	}
-	if err := decodeArgs(raw, &args); err != nil {
-		return nil, err
-	}
+type getConsoleMessageArgs struct {
+	MsgID *int `json:"msgid"`
+}
+
+func (m *Manager) getConsoleMessage(ctx context.Context, args getConsoleMessageArgs) (any, error) {
 	if args.MsgID == nil {
-		return nil, toolerr.New(toolerr.CodeMissingArgument, "msgid is required")
+		return nil, missing("msgid")
 	}
 	m.col.mu.Lock()
 	var found *consoleMsg
@@ -102,7 +99,7 @@ func (m *Manager) getConsoleMessage(ctx context.Context, raw json.RawMessage) (a
 			return out, nil
 		}
 	}
-	return nil, toolerr.Newf(toolerr.CodeInvalidArguments, "no console message with msgid %d (it may have been evicted)", *args.MsgID)
+	return nil, mcptool.Errorf(toolerr.CodeInvalidArguments, "no console message with msgid %d (it may have been evicted)", *args.MsgID)
 }
 
 // paginate applies upstream-style pageSize/pageIdx slicing.

@@ -9,9 +9,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nlink-jp/chrome-pilot-mcp/internal/mcpserver"
+	"github.com/nlink-jp/mcp/client"
+	"github.com/nlink-jp/mcptool"
+	"github.com/nlink-jp/mcptool/tooltest"
+
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/toolerr"
-	"github.com/nlink-jp/chrome-pilot-mcp/internal/transport"
 )
 
 // The work-directory contract (organization ADR-021, project ADR-0005) is a
@@ -21,20 +23,38 @@ import (
 
 var retiredWorkDirNames = []string{"workspaceRoot", "workspace_root", "workspace_dir"}
 
-func registeredTools(t *testing.T) []mcpserver.Tool {
+// registeredTools drives a real tools/list through a server RegisterAll
+// populated, so what is checked is what a client is shown.
+func registeredTools(t *testing.T) []client.Tool {
 	t.Helper()
-	srv := mcpserver.New("chrome-pilot-mcp", "test",
-		transport.NewStdioTransport(strings.NewReader(""), io.Discard),
-		slog.New(slog.NewTextHandler(io.Discard, nil)))
 	f := newFakeChrome(t, "about:blank")
-	RegisterAll(srv, newTestManager(t, Config{}, f))
-	tools := srv.Tools()
+	m := newTestManager(t, Config{}, f)
+	cl := tooltest.Open(t, testServer(m))
+	list, err := cl.ListTools(ctxT(t))
+	if err != nil {
+		t.Fatal(err)
+	}
 	// The floor under every per-tool loop: with no tools registered, each
 	// contract would pass without having examined anything.
-	if len(tools) == 0 {
+	if len(list.Tools) == 0 {
 		t.Fatal("no tools are registered, so every per-tool contract would pass without examining one")
 	}
-	return tools
+	return list.Tools
+}
+
+// testServer is the production registry over m.
+func testServer(m *Manager) tooltest.NewServer {
+	return func(t testing.TB) *mcptool.Server {
+		ms, err := mcptool.New(mcptool.Info{Name: "chrome-pilot-mcp", Version: "test", Instructions: Instructions},
+			mcptool.Options{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := RegisterAll(ms, m); err != nil {
+			t.Fatal(err)
+		}
+		return ms
+	}
 }
 
 func TestNoToolSchemaOrDescriptionCarriesARetiredWorkDirName(t *testing.T) {
@@ -138,7 +158,7 @@ func TestEveryRequiredNameIsDeclared(t *testing.T) {
 }
 
 // declaredProperties returns the argument names a tool's input schema declares.
-func declaredProperties(t *testing.T, tool mcpserver.Tool) map[string]bool {
+func declaredProperties(t *testing.T, tool client.Tool) map[string]bool {
 	t.Helper()
 	var schema struct {
 		Properties map[string]json.RawMessage `json:"properties"`
@@ -245,9 +265,9 @@ func TestLocalFileWorkDirHasNoDefault(t *testing.T) {
 	for name := range localFileWorkDirTools {
 		f := newFakeChrome(t, "about:blank")
 		m := newTestManager(t, Config{}, f)
-		fn := map[string]toolFunc{"navigate_page": m.navigatePage, "new_page": m.newPage}[name]
+		fn := map[string]any{"navigate_page": m.navigatePage, "new_page": m.newPage}[name]
 		_, err := callTool(t, fn, `{"url":"file:///etc/hosts"}`)
-		var te *toolerr.Error
+		var te *mcptool.Error
 		if !errors.As(err, &te) || te.Code != toolerr.CodeWorkDirRequired {
 			t.Errorf("%s with a file:// URL and no work_dir: %v, want %s", name, err, toolerr.CodeWorkDirRequired)
 		}

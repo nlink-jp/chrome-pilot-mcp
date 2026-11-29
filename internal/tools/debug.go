@@ -11,7 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nlink-jp/chrome-pilot-mcp/internal/mcpserver"
+	"github.com/nlink-jp/mcptool"
+
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/toolerr"
 )
 
@@ -23,16 +24,14 @@ const snapshotCharBudget = 100_000
 // content; larger screenshots are file-only.
 const inlineImageBudget = 4 << 20
 
-func (m *Manager) evaluateScript(ctx context.Context, raw json.RawMessage) (any, error) {
-	var args struct {
-		Function string `json:"function"`
-		Timeout  int    `json:"timeout"`
-	}
-	if err := decodeArgs(raw, &args); err != nil {
+type evaluateScriptArgs struct {
+	Function string `json:"function"`
+	Timeout  int    `json:"timeout"`
+}
+
+func (m *Manager) evaluateScript(ctx context.Context, args evaluateScriptArgs) (any, error) {
+	if err := blank("function", args.Function); err != nil {
 		return nil, err
-	}
-	if args.Function == "" {
-		return nil, toolerr.New(toolerr.CodeMissingArgument, "function is required")
 	}
 	p, err := m.selectedPage(ctx)
 	if err != nil {
@@ -41,7 +40,7 @@ func (m *Manager) evaluateScript(ctx context.Context, raw json.RawMessage) (any,
 	// A dialog that was already open is a precondition failure, distinct
 	// from one this script opens (reported below as a note on the result).
 	if d := m.openDialog(p.sessionID); d != nil {
-		return nil, toolerr.Newf(toolerr.CodeDialogOpen,
+		return nil, mcptool.Errorf(toolerr.CodeDialogOpen,
 			"a %s dialog is open and the page is blocked; call handle_dialog to continue", d.Type).
 			WithDetails(map[string]any{"dialogType": d.Type, "message": d.Message})
 	}
@@ -80,7 +79,7 @@ func (m *Manager) evaluateScript(ctx context.Context, raw json.RawMessage) (any,
 		if res.ExceptionDetails.Exception != nil && res.ExceptionDetails.Exception.Description != "" {
 			desc = res.ExceptionDetails.Exception.Description
 		}
-		return nil, toolerr.New(toolerr.CodeScriptFailed, desc)
+		return nil, mcptool.NewError(toolerr.CodeScriptFailed, desc)
 	}
 	out := map[string]any{"type": res.Result.Type}
 	if res.Result.Value != nil {
@@ -91,16 +90,14 @@ func (m *Manager) evaluateScript(ctx context.Context, raw json.RawMessage) (any,
 	return out, nil
 }
 
-func (m *Manager) takeScreenshot(ctx context.Context, raw json.RawMessage) (any, error) {
-	var args struct {
-		Format   string `json:"format"`
-		Quality  int    `json:"quality"`
-		FullPage bool   `json:"fullPage"`
-		WorkDir  string `json:"work_dir"`
-	}
-	if err := decodeArgs(raw, &args); err != nil {
-		return nil, err
-	}
+type takeScreenshotArgs struct {
+	Format   string `json:"format"`
+	Quality  int    `json:"quality"`
+	FullPage bool   `json:"fullPage"`
+	WorkDir  string `json:"work_dir"`
+}
+
+func (m *Manager) takeScreenshot(ctx context.Context, args takeScreenshotArgs) (any, error) {
 	wsRoot, err := m.workDir(ctx, args.WorkDir)
 	if err != nil {
 		return nil, err
@@ -111,7 +108,7 @@ func (m *Manager) takeScreenshot(ctx context.Context, raw json.RawMessage) (any,
 		format = "png"
 	case "png", "jpeg":
 	default:
-		return nil, toolerr.Newf(toolerr.CodeInvalidArguments, "format must be png or jpeg, got %q", format)
+		return nil, mcptool.Errorf(toolerr.CodeInvalidArguments, "format must be png or jpeg, got %q", format)
 	}
 
 	p, err := m.selectedPage(ctx)
@@ -136,7 +133,7 @@ func (m *Manager) takeScreenshot(ctx context.Context, raw json.RawMessage) (any,
 	}
 	img, err := base64.StdEncoding.DecodeString(res.Data)
 	if err != nil {
-		return nil, toolerr.Newf(toolerr.CodeCDPError, "decode screenshot data: %v", err)
+		return nil, mcptool.Errorf(toolerr.CodeCDPError, "decode screenshot data: %v", err)
 	}
 
 	ext := format
@@ -150,7 +147,7 @@ func (m *Manager) takeScreenshot(ctx context.Context, raw json.RawMessage) (any,
 	path := filepath.Join(wsRoot, rel)
 	root, err := os.OpenRoot(wsRoot)
 	if err != nil {
-		return nil, toolerr.Newf(toolerr.CodeWorkspaceFailed, "open work_dir: %v", err)
+		return nil, mcptool.Errorf(toolerr.CodeWorkspaceFailed, "open work_dir: %v", err)
 	}
 	defer func() { _ = root.Close() }()
 	// A cancelled call writes no screenshot: the caller is no longer waiting
@@ -163,15 +160,15 @@ func (m *Manager) takeScreenshot(ctx context.Context, raw json.RawMessage) (any,
 	}
 
 	meta, _ := json.Marshal(map[string]any{"path": path, "bytes": len(img), "format": format})
-	content := []mcpserver.ContentBlock{{Type: "text", Text: string(meta)}}
+	content := []mcptool.Block{{Type: "text", Text: string(meta)}}
 	if len(res.Data) <= inlineImageBudget {
-		content = append(content, mcpserver.ContentBlock{
+		content = append(content, mcptool.Block{
 			Type:     "image",
 			Data:     res.Data,
 			MimeType: "image/" + format,
 		})
 	}
-	return mcpserver.RawResult{Content: content}, nil
+	return mcptool.Blocks(content...), nil
 }
 
 // ---- take_snapshot ----
@@ -239,11 +236,7 @@ func (n axNode) stateSuffix() string {
 	return sb.String()
 }
 
-func (m *Manager) takeSnapshot(ctx context.Context, raw json.RawMessage) (any, error) {
-	var args struct{}
-	if err := decodeArgs(raw, &args); err != nil {
-		return nil, err
-	}
+func (m *Manager) takeSnapshot(ctx context.Context) (any, error) {
 	p, err := m.selectedPage(ctx)
 	if err != nil {
 		return nil, err
@@ -252,9 +245,9 @@ func (m *Manager) takeSnapshot(ctx context.Context, raw json.RawMessage) (any, e
 	if err != nil {
 		return nil, err
 	}
-	return mcpserver.RawResult{Content: []mcpserver.ContentBlock{
+	return mcptool.Blocks([]mcptool.Block{
 		{Type: "text", Text: text},
-	}}, nil
+	}...), nil
 }
 
 // snapshotText captures a fresh a11y snapshot of p, re-seeds the uid map,

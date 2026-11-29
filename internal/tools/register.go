@@ -1,25 +1,55 @@
 package tools
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 
-	"github.com/nlink-jp/chrome-pilot-mcp/internal/mcpserver"
+	"github.com/nlink-jp/mcptool"
 )
 
-// toolFunc is the internal handler signature.
-type toolFunc func(ctx context.Context, args json.RawMessage) (any, error)
-
-// wrap adapts a toolFunc to the mcpserver handler, mapping lower-layer
-// errors to structured tool errors in one place.
-func wrap(f toolFunc) mcpserver.ToolHandler {
-	return func(ctx context.Context, args json.RawMessage) (any, error) {
+// wrap adapts a handler over its decoded arguments, mapping lower-layer
+// errors to structured tool errors in one place. mcptool decodes the
+// arguments before it runs (ADR-0010).
+func wrap[A any](f func(ctx context.Context, args A) (any, error)) func(context.Context, A) (any, error) {
+	return func(ctx context.Context, args A) (any, error) {
 		out, err := f(ctx, args)
 		if err != nil {
 			return nil, mapErr(err)
 		}
 		return out, nil
 	}
+}
+
+// wrap0 is wrap for a tool that takes no arguments.
+func wrap0(f func(ctx context.Context) (any, error)) func(context.Context) (any, error) {
+	return func(ctx context.Context) (any, error) {
+		out, err := f(ctx)
+		if err != nil {
+			return nil, mapErr(err)
+		}
+		return out, nil
+	}
+}
+
+// closed sets additionalProperties:false on a tool's top-level input schema,
+// as organization ADR-021 §10 requires and mcptool's registration checks —
+// in one place, so a tool added later cannot forget it. A nested object
+// keeps whatever it declares. A schema that is not a JSON object is left as
+// it is, for registration to refuse.
+func closed(t mcptool.Tool) mcptool.Tool {
+	var schema map[string]json.RawMessage
+	if json.Unmarshal(t.InputSchema, &schema) != nil {
+		return t
+	}
+	schema["additionalProperties"] = json.RawMessage("false")
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false) // descriptions keep < > & as written
+	if enc.Encode(schema) == nil {
+		t.InputSchema = bytes.TrimSuffix(buf.Bytes(), []byte("\n"))
+	}
+	return t
 }
 
 func schema(s string) json.RawMessage { return json.RawMessage(s) }
@@ -29,14 +59,16 @@ func schema(s string) json.RawMessage { return json.RawMessage(s) }
 // Tool names, parameters, and descriptions follow the upstream
 // chrome-devtools-mcp (Apache-2.0) so agents can reuse existing usage
 // patterns; see README §Attribution.
-func RegisterAll(s *mcpserver.Server, m *Manager) {
-	s.RegisterTool(mcpserver.Tool{
+func RegisterAll(ms *mcptool.Server, m *Manager) error {
+	if err := mcptool.AddNoArgs(ms, closed(mcptool.Tool{
 		Name:        "list_pages",
 		Description: "Lists all open browser pages (tabs) with their index, URL, and title. The selected page is marked.",
 		InputSchema: schema(`{"type":"object","properties":{}}`),
-	}, wrap(m.listPages))
+	}), wrap0(m.listPages)); err != nil {
+		return err
+	}
 
-	s.RegisterTool(mcpserver.Tool{
+	if err := mcptool.Add(ms, closed(mcptool.Tool{
 		Name:        "new_page",
 		Description: "Opens a new page (tab), selects it, and optionally navigates it to a URL, waiting for the load event. A local file (file://) opens only if it lies under work_dir.",
 		InputSchema: schema(`{"type":"object","properties":{
@@ -44,25 +76,31 @@ func RegisterAll(s *mcpserver.Server, m *Manager) {
 			"timeout":{"type":"integer","description":"Navigation timeout in milliseconds. Default 15000."},
 			` + localWorkDirProp + `
 		}}`),
-	}, wrap(m.newPage))
+	}), wrap(m.newPage)); err != nil {
+		return err
+	}
 
-	s.RegisterTool(mcpserver.Tool{
+	if err := mcptool.Add(ms, closed(mcptool.Tool{
 		Name:        "select_page",
 		Description: "Selects the page (tab) at the given index as the target for subsequent tools.",
 		InputSchema: schema(`{"type":"object","properties":{
 			"pageIdx":{"type":"integer","description":"Index of the page from list_pages."}
 		},"required":["pageIdx"]}`),
-	}, wrap(m.selectPage))
+	}), wrap(m.selectPage)); err != nil {
+		return err
+	}
 
-	s.RegisterTool(mcpserver.Tool{
+	if err := mcptool.Add(ms, closed(mcptool.Tool{
 		Name:        "close_page",
 		Description: "Closes the page (tab) at the given index.",
 		InputSchema: schema(`{"type":"object","properties":{
 			"pageIdx":{"type":"integer","description":"Index of the page from list_pages."}
 		},"required":["pageIdx"]}`),
-	}, wrap(m.closePage))
+	}), wrap(m.closePage)); err != nil {
+		return err
+	}
 
-	s.RegisterTool(mcpserver.Tool{
+	if err := mcptool.Add(ms, closed(mcptool.Tool{
 		Name:        "navigate_page",
 		Description: "Navigates the selected page to a URL and waits for the load event. A local file (file://) opens only if it lies under work_dir.",
 		InputSchema: schema(`{"type":"object","properties":{
@@ -70,9 +108,11 @@ func RegisterAll(s *mcpserver.Server, m *Manager) {
 			"timeout":{"type":"integer","description":"Navigation timeout in milliseconds. Default 15000."},
 			` + localWorkDirProp + `
 		},"required":["url"]}`),
-	}, wrap(m.navigatePage))
+	}), wrap(m.navigatePage)); err != nil {
+		return err
+	}
 
-	s.RegisterTool(mcpserver.Tool{
+	if err := mcptool.Add(ms, closed(mcptool.Tool{
 		Name:        "wait_for",
 		Description: "Waits until text appears on the selected page, or until a CSS selector reaches a state (visible, hidden, present, absent). Use the selector form to wait for a spinner or overlay to go away.",
 		InputSchema: schema(`{"type":"object","properties":{
@@ -81,24 +121,30 @@ func RegisterAll(s *mcpserver.Server, m *Manager) {
 			"state":{"type":"string","enum":["visible","hidden","present","absent"],"description":"State the selector must reach. Default visible."},
 			"timeout":{"type":"integer","description":"Timeout in milliseconds. Default 15000."}
 		}}`),
-	}, wrap(m.waitFor))
+	}), wrap(m.waitFor)); err != nil {
+		return err
+	}
 
-	s.RegisterTool(mcpserver.Tool{
+	if err := mcptool.Add(ms, closed(mcptool.Tool{
 		Name:        "evaluate_script",
 		Description: "Evaluates a JavaScript function on the selected page and returns its JSON-serializable result. Async functions are awaited.",
 		InputSchema: schema(`{"type":"object","properties":{
 			"function":{"type":"string","description":"A JavaScript function expression, e.g. \"() => document.title\"."},
 			"timeout":{"type":"integer","description":"Timeout in milliseconds. Default 30000."}
 		},"required":["function"]}`),
-	}, wrap(m.evaluateScript))
+	}), wrap(m.evaluateScript)); err != nil {
+		return err
+	}
 
-	s.RegisterTool(mcpserver.Tool{
+	if err := mcptool.AddNoArgs(ms, closed(mcptool.Tool{
 		Name:        "take_snapshot",
 		Description: "Takes a text snapshot (accessibility tree) of the selected page. Each element gets a uid for use with element-based tools.",
 		InputSchema: schema(`{"type":"object","properties":{}}`),
-	}, wrap(m.takeSnapshot))
+	}), wrap0(m.takeSnapshot)); err != nil {
+		return err
+	}
 
-	s.RegisterTool(mcpserver.Tool{
+	if err := mcptool.Add(ms, closed(mcptool.Tool{
 		Name:        "take_screenshot",
 		Description: "Takes a screenshot of the selected page, saves it under the work_dir you name, and returns the path (plus the image inline when small enough).",
 		InputSchema: schema(`{"type":"object","properties":{
@@ -107,10 +153,14 @@ func RegisterAll(s *mcpserver.Server, m *Manager) {
 			"fullPage":{"type":"boolean","description":"Capture the full scrollable page instead of the viewport."},
 			` + workDirProp + `
 		},"required":["work_dir"]}`),
-	}, wrap(m.takeScreenshot))
+	}), wrap(m.takeScreenshot)); err != nil {
+		return err
+	}
 
-	registerInputTools(s, m)
-	registerObservabilityTools(s, m)
+	if err := registerInputTools(ms, m); err != nil {
+		return err
+	}
+	return registerObservabilityTools(ms, m)
 }
 
 const includeSnapshotProp = `"includeSnapshot":{"type":"boolean","description":"Whether to include a fresh snapshot in the response. Default is false."}`
@@ -129,8 +179,8 @@ const localWorkDirProp = `"work_dir":{"type":"string","description":"Needed only
 // than writing one (organization ADR-021 §7, project ADR-0006).
 const uploadWorkDirProp = `"work_dir":{"type":"string","description":"Absolute path to your session or working directory. The file to upload must be under it: what a page is given it can send anywhere, so only a file you placed in your own directory is handed over. It must already exist; nothing here expands ~ or resolves a relative path."}`
 
-func registerInputTools(s *mcpserver.Server, m *Manager) {
-	s.RegisterTool(mcpserver.Tool{
+func registerInputTools(ms *mcptool.Server, m *Manager) error {
+	if err := mcptool.Add(ms, closed(mcptool.Tool{
 		Name:        "click",
 		Description: "Clicks on the provided element.",
 		InputSchema: schema(`{"type":"object","properties":{
@@ -138,9 +188,11 @@ func registerInputTools(s *mcpserver.Server, m *Manager) {
 			"dblClick":{"type":"boolean","description":"Set to true for double clicks. Default is false."},
 			` + includeSnapshotProp + `
 		},"required":["uid"]}`),
-	}, wrap(m.click))
+	}), wrap(m.click)); err != nil {
+		return err
+	}
 
-	s.RegisterTool(mcpserver.Tool{
+	if err := mcptool.Add(ms, closed(mcptool.Tool{
 		Name:        "click_at",
 		Description: "Clicks at the given viewport coordinates.",
 		InputSchema: schema(`{"type":"object","properties":{
@@ -149,18 +201,22 @@ func registerInputTools(s *mcpserver.Server, m *Manager) {
 			"dblClick":{"type":"boolean","description":"Set to true for double clicks. Default is false."},
 			` + includeSnapshotProp + `
 		},"required":["x","y"]}`),
-	}, wrap(m.clickAt))
+	}), wrap(m.clickAt)); err != nil {
+		return err
+	}
 
-	s.RegisterTool(mcpserver.Tool{
+	if err := mcptool.Add(ms, closed(mcptool.Tool{
 		Name:        "hover",
 		Description: "Hovers over the provided element.",
 		InputSchema: schema(`{"type":"object","properties":{
 			"uid":{"type":"string","description":"The uid of an element on the page from the page content snapshot."},
 			` + includeSnapshotProp + `
 		},"required":["uid"]}`),
-	}, wrap(m.hover))
+	}), wrap(m.hover)); err != nil {
+		return err
+	}
 
-	s.RegisterTool(mcpserver.Tool{
+	if err := mcptool.Add(ms, closed(mcptool.Tool{
 		Name:        "drag",
 		Description: "Drags one element onto another with a mouse press, move and release. Chrome turns that sequence into a native drag, so HTML5 draggable elements and ondrop handlers do fire; sliders and other mouse-tracking UIs work directly. Drag-and-drop built on raw pointer events with its own thresholds may need finer steps than this single move.",
 		InputSchema: schema(`{"type":"object","properties":{
@@ -168,9 +224,11 @@ func registerInputTools(s *mcpserver.Server, m *Manager) {
 			"to_uid":{"type":"string","description":"The uid of the element to drop into."},
 			` + includeSnapshotProp + `
 		},"required":["from_uid","to_uid"]}`),
-	}, wrap(m.drag))
+	}), wrap(m.drag)); err != nil {
+		return err
+	}
 
-	s.RegisterTool(mcpserver.Tool{
+	if err := mcptool.Add(ms, closed(mcptool.Tool{
 		Name:        "fill",
 		Description: "Fills a value into an input, textarea, select, checkbox/radio (\"true\"/\"false\"), or contenteditable element.",
 		InputSchema: schema(`{"type":"object","properties":{
@@ -178,9 +236,11 @@ func registerInputTools(s *mcpserver.Server, m *Manager) {
 			"value":{"type":"string","description":"The value to fill in. \"true\" or \"false\" for checkboxes and toggles."},
 			` + includeSnapshotProp + `
 		},"required":["uid","value"]}`),
-	}, wrap(m.fill))
+	}), wrap(m.fill)); err != nil {
+		return err
+	}
 
-	s.RegisterTool(mcpserver.Tool{
+	if err := mcptool.Add(ms, closed(mcptool.Tool{
 		Name:        "fill_form",
 		Description: "Fills multiple form elements at once.",
 		InputSchema: schema(`{"type":"object","properties":{
@@ -189,27 +249,33 @@ func registerInputTools(s *mcpserver.Server, m *Manager) {
 			},"required":["uid","value"]}},
 			` + includeSnapshotProp + `
 		},"required":["elements"]}`),
-	}, wrap(m.fillForm))
+	}), wrap(m.fillForm)); err != nil {
+		return err
+	}
 
-	s.RegisterTool(mcpserver.Tool{
+	if err := mcptool.Add(ms, closed(mcptool.Tool{
 		Name:        "type_text",
 		Description: "Types text into the currently focused element, optionally pressing a key afterwards.",
 		InputSchema: schema(`{"type":"object","properties":{
 			"text":{"type":"string","description":"The text to type."},
 			"submitKey":{"type":"string","description":"Optional key to press after typing, e.g. \"Enter\", \"Tab\"."}
 		},"required":["text"]}`),
-	}, wrap(m.typeText))
+	}), wrap(m.typeText)); err != nil {
+		return err
+	}
 
-	s.RegisterTool(mcpserver.Tool{
+	if err := mcptool.Add(ms, closed(mcptool.Tool{
 		Name:        "press_key",
 		Description: "Presses a key or combination, e.g. \"Enter\", \"Control+A\", \"Control+Shift+R\". Modifiers: Control, Shift, Alt, Meta.",
 		InputSchema: schema(`{"type":"object","properties":{
 			"key":{"type":"string","description":"A key or a combination."},
 			` + includeSnapshotProp + `
 		},"required":["key"]}`),
-	}, wrap(m.pressKey))
+	}), wrap(m.pressKey)); err != nil {
+		return err
+	}
 
-	s.RegisterTool(mcpserver.Tool{
+	if err := mcptool.Add(ms, closed(mcptool.Tool{
 		Name:        "upload_file",
 		Description: "Sets a local file on a file input element. Only a file under work_dir is handed over: the page can send it anywhere.",
 		InputSchema: schema(`{"type":"object","properties":{
@@ -218,20 +284,25 @@ func registerInputTools(s *mcpserver.Server, m *Manager) {
 			` + uploadWorkDirProp + `,
 			` + includeSnapshotProp + `
 		},"required":["uid","filePath","work_dir"]}`),
-	}, wrap(m.uploadFile))
+	}), wrap(m.uploadFile)); err != nil {
+		return err
+	}
 
-	s.RegisterTool(mcpserver.Tool{
+	if err := mcptool.Add(ms, closed(mcptool.Tool{
 		Name:        "handle_dialog",
 		Description: "Accepts or dismisses the currently open JavaScript dialog (alert/confirm/prompt).",
 		InputSchema: schema(`{"type":"object","properties":{
 			"action":{"type":"string","enum":["accept","dismiss"],"description":"Whether to accept or dismiss the dialog."},
 			"promptText":{"type":"string","description":"Optional prompt text to enter into the dialog."}
 		},"required":["action"]}`),
-	}, wrap(m.handleDialog))
+	}), wrap(m.handleDialog)); err != nil {
+		return err
+	}
+	return nil
 }
 
-func registerObservabilityTools(s *mcpserver.Server, m *Manager) {
-	s.RegisterTool(mcpserver.Tool{
+func registerObservabilityTools(ms *mcptool.Server, m *Manager) error {
+	if err := mcptool.Add(ms, closed(mcptool.Tool{
 		Name:        "list_console_messages",
 		Description: "Lists console messages (log/warn/error and uncaught exceptions) recorded on the selected page. Returns lastMsgId; pass it back as sinceMsgId to see only what appeared since.",
 		InputSchema: schema(`{"type":"object","properties":{
@@ -240,17 +311,21 @@ func registerObservabilityTools(s *mcpserver.Server, m *Manager) {
 			"types":{"type":"array","items":{"type":"string"},"description":"Filter by message types, e.g. [\"error\"]."},
 			"sinceMsgId":{"type":"integer","description":"Only return messages with a msgid greater than this (use the lastMsgId from a previous call)."}
 		}}`),
-	}, wrap(m.listConsoleMessages))
+	}), wrap(m.listConsoleMessages)); err != nil {
+		return err
+	}
 
-	s.RegisterTool(mcpserver.Tool{
+	if err := mcptool.Add(ms, closed(mcptool.Tool{
 		Name:        "get_console_message",
 		Description: "Gets a console message with full details by its msgid from list_console_messages.",
 		InputSchema: schema(`{"type":"object","properties":{
 			"msgid":{"type":"integer","description":"The msgid of a console message."}
 		},"required":["msgid"]}`),
-	}, wrap(m.getConsoleMessage))
+	}), wrap(m.getConsoleMessage)); err != nil {
+		return err
+	}
 
-	s.RegisterTool(mcpserver.Tool{
+	if err := mcptool.Add(ms, closed(mcptool.Tool{
 		Name:        "list_network_requests",
 		Description: "Lists network requests recorded on the selected page. Returns lastReqId; pass it back as sinceReqId to see only what happened since.",
 		InputSchema: schema(`{"type":"object","properties":{
@@ -260,26 +335,32 @@ func registerObservabilityTools(s *mcpserver.Server, m *Manager) {
 			"sinceReqId":{"type":"integer","description":"Only return requests with a reqid greater than this (use the lastReqId from a previous call)."},
 			"failedOnly":{"type":"boolean","description":"Only return requests that failed or returned status >= 400."}
 		}}`),
-	}, wrap(m.listNetworkRequests))
+	}), wrap(m.listNetworkRequests)); err != nil {
+		return err
+	}
 
-	s.RegisterTool(mcpserver.Tool{
+	if err := mcptool.Add(ms, closed(mcptool.Tool{
 		Name:        "get_network_request",
 		Description: "Gets a network request by its reqid from list_network_requests, including headers and (truncated) response body.",
 		InputSchema: schema(`{"type":"object","properties":{
 			"reqid":{"type":"integer","description":"The reqid of the network request."}
 		},"required":["reqid"]}`),
-	}, wrap(m.getNetworkRequest))
+	}), wrap(m.getNetworkRequest)); err != nil {
+		return err
+	}
 
-	s.RegisterTool(mcpserver.Tool{
+	if err := mcptool.Add(ms, closed(mcptool.Tool{
 		Name:        "resize_page",
 		Description: "Resizes the selected page's viewport.",
 		InputSchema: schema(`{"type":"object","properties":{
 			"width":{"type":"number","description":"Page width."},
 			"height":{"type":"number","description":"Page height."}
 		},"required":["width","height"]}`),
-	}, wrap(m.resizePage))
+	}), wrap(m.resizePage)); err != nil {
+		return err
+	}
 
-	s.RegisterTool(mcpserver.Tool{
+	if err := mcptool.Add(ms, closed(mcptool.Tool{
 		Name:        "emulate",
 		Description: "Emulates device/environment conditions on the selected page: color scheme, CPU throttling, network throttling, geolocation, user agent, viewport, extra HTTP headers. Every call sets the whole emulation state, so an omitted parameter is reset — call it with no arguments to clear everything. The one exception is extraHttpHeaders, which is only touched when provided. The response reports the effective value of every dimension. Note: after clearing \"Offline\", Chrome reloads the error page on its own, so a URL that failed while offline can end up looking loaded.",
 		InputSchema: schema(`{"type":"object","properties":{
@@ -291,9 +372,11 @@ func registerObservabilityTools(s *mcpserver.Server, m *Manager) {
 			"userAgent":{"type":"string","description":"User agent override. Omit or pass an empty string to clear it."},
 			"viewport":{"type":"string","description":"\"<width>x<height>[x<dpr>][,mobile][,touch][,landscape]\". Omit to clear."}
 		}}`),
-	}, wrap(m.emulate))
+	}), wrap(m.emulate)); err != nil {
+		return err
+	}
 
-	s.RegisterTool(mcpserver.Tool{
+	if err := mcptool.Add(ms, closed(mcptool.Tool{
 		Name:        "screencast_start",
 		Description: "Starts recording the selected page as an animated GIF (frames are captured until screencast_stop). A viewport change mid-recording is fine: frames are refitted rather than dropped.",
 		InputSchema: schema(`{"type":"object","properties":{
@@ -305,11 +388,16 @@ func registerObservabilityTools(s *mcpserver.Server, m *Manager) {
 			"maxFrames":{"type":"integer","description":"Stop collecting after this many frames. Default 600."},
 			"maxDurationMs":{"type":"integer","description":"Stop collecting after this much wall-clock time. Unlimited by default."}
 		},"required":["work_dir"]}`),
-	}, wrap(m.screencastStart))
+	}), wrap(m.screencastStart)); err != nil {
+		return err
+	}
 
-	s.RegisterTool(mcpserver.Tool{
+	if err := mcptool.AddNoArgs(ms, closed(mcptool.Tool{
 		Name:        "screencast_stop",
 		Description: "Stops the recording and writes the animated GIF; returns its path, size, frame count, duration, and whether the recording was truncated by a limit.",
 		InputSchema: schema(`{"type":"object","properties":{}}`),
-	}, wrap(m.screencastStop))
+	}), wrap0(m.screencastStop)); err != nil {
+		return err
+	}
+	return nil
 }

@@ -8,10 +8,11 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/nlink-jp/mcptool"
+	"github.com/nlink-jp/mcptool/workdir"
 	"github.com/nlink-jp/pathguard"
 
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/toolerr"
-	"github.com/nlink-jp/chrome-pilot-mcp/internal/workdir"
 )
 
 // Local files (ADR-0008). A file:// URL opens only when it lies inside the
@@ -146,7 +147,7 @@ func (m *Manager) checkLocalURL(ctx context.Context, rawURL, workDirArg string) 
 		return "", nil
 	}
 	if err != nil {
-		return "", toolerr.Newf(toolerr.CodePathNotAllowed, "%s is refused: %v", rawURL, err).
+		return "", mcptool.Errorf(toolerr.CodePathNotAllowed, "%s is refused: %v", rawURL, err).
 			WithDetails(map[string]any{"reason": "outside_work_dir", "url": rawURL})
 	}
 	wsRoot, err := m.workDir(ctx, workDirArg)
@@ -154,7 +155,7 @@ func (m *Manager) checkLocalURL(ctx context.Context, rawURL, workDirArg string) 
 		return "", err
 	}
 	if reason, why := judgeLocal(m.resolver(), []string{wsRoot}, path); why != "" {
-		return "", toolerr.Newf(toolerr.CodePathNotAllowed, "%s is refused: %s", rawURL, why).
+		return "", mcptool.Errorf(toolerr.CodePathNotAllowed, "%s is refused: %s", rawURL, why).
 			WithDetails(map[string]any{"reason": reason, "url": rawURL, "work_dir": wsRoot})
 	}
 	return wsRoot, nil
@@ -188,7 +189,7 @@ func (m *Manager) refuseUngrantedLocal(p *pageState) error {
 			return nil
 		}
 	}
-	return toolerr.Newf(toolerr.CodePathNotAllowed,
+	return mcptool.Errorf(toolerr.CodePathNotAllowed,
 		"the selected page shows a local file that no call opened under its work_dir (%s) — a page a script opened, "+
 			"or one opened outside this server; navigate it elsewhere with navigate_page before using it", p.url).
 		WithDetails(map[string]any{"reason": "outside_work_dir", "url": p.url})
@@ -240,7 +241,7 @@ func (m *Manager) refuseUngrantedLoad(sessionID, rawURL string) error {
 			return nil
 		}
 	}
-	return toolerr.Newf(toolerr.CodePathNotAllowed,
+	return mcptool.Errorf(toolerr.CodePathNotAllowed,
 		"%s is a local file no call opened under its work_dir; its content is not returned", rawURL).
 		WithDetails(map[string]any{"reason": "outside_work_dir", "url": rawURL})
 }

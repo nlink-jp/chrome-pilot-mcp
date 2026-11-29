@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nlink-jp/mcptool"
+
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/toolerr"
 )
 
@@ -23,7 +25,7 @@ type pageEntry struct {
 	Selected bool   `json:"selected"`
 }
 
-func (m *Manager) listPages(ctx context.Context, _ json.RawMessage) (any, error) {
+func (m *Manager) listPages(ctx context.Context) (any, error) {
 	if err := m.ensure(ctx); err != nil {
 		return nil, err
 	}
@@ -44,15 +46,13 @@ func (m *Manager) listPages(ctx context.Context, _ json.RawMessage) (any, error)
 	return map[string]any{"pages": entries}, nil
 }
 
-func (m *Manager) newPage(ctx context.Context, raw json.RawMessage) (any, error) {
-	var args struct {
-		URL     string `json:"url"`
-		Timeout int    `json:"timeout"`
-		WorkDir string `json:"work_dir"`
-	}
-	if err := decodeArgs(raw, &args); err != nil {
-		return nil, err
-	}
+type newPageArgs struct {
+	URL     string `json:"url"`
+	Timeout int    `json:"timeout"`
+	WorkDir string `json:"work_dir"`
+}
+
+func (m *Manager) newPage(ctx context.Context, args newPageArgs) (any, error) {
 	grant := ""
 	if args.URL != "" {
 		if err := m.filter.checkURL(args.URL); err != nil {
@@ -88,7 +88,7 @@ func (m *Manager) newPage(ctx context.Context, raw json.RawMessage) (any, error)
 	p := m.pageByTargetLocked(res.TargetID)
 	if p == nil {
 		m.mu.Unlock()
-		return nil, toolerr.New(toolerr.CodePageNotFound, "created page disappeared")
+		return nil, mcptool.NewError(toolerr.CodePageNotFound, "created page disappeared")
 	}
 	if err := m.attachPageLocked(ctx, p); err != nil {
 		m.mu.Unlock()
@@ -123,15 +123,13 @@ func (m *Manager) indexOf(targetID string) int {
 	return -1
 }
 
-func (m *Manager) selectPage(ctx context.Context, raw json.RawMessage) (any, error) {
-	var args struct {
-		PageIdx *int `json:"pageIdx"`
-	}
-	if err := decodeArgs(raw, &args); err != nil {
-		return nil, err
-	}
+type selectPageArgs struct {
+	PageIdx *int `json:"pageIdx"`
+}
+
+func (m *Manager) selectPage(ctx context.Context, args selectPageArgs) (any, error) {
 	if args.PageIdx == nil {
-		return nil, toolerr.New(toolerr.CodeMissingArgument, "pageIdx is required")
+		return nil, missing("pageIdx")
 	}
 	if err := m.ensure(ctx); err != nil {
 		return nil, err
@@ -143,21 +141,19 @@ func (m *Manager) selectPage(ctx context.Context, raw json.RawMessage) (any, err
 	}
 	i := *args.PageIdx
 	if i < 0 || i >= len(m.pages) {
-		return nil, toolerr.Newf(toolerr.CodePageNotFound, "no page at index %d (have %d)", i, len(m.pages))
+		return nil, mcptool.Errorf(toolerr.CodePageNotFound, "no page at index %d (have %d)", i, len(m.pages))
 	}
 	m.selected = m.pages[i].targetID
 	return map[string]any{"index": i, "url": m.pages[i].url}, nil
 }
 
-func (m *Manager) closePage(ctx context.Context, raw json.RawMessage) (any, error) {
-	var args struct {
-		PageIdx *int `json:"pageIdx"`
-	}
-	if err := decodeArgs(raw, &args); err != nil {
-		return nil, err
-	}
+type closePageArgs struct {
+	PageIdx *int `json:"pageIdx"`
+}
+
+func (m *Manager) closePage(ctx context.Context, args closePageArgs) (any, error) {
 	if args.PageIdx == nil {
-		return nil, toolerr.New(toolerr.CodeMissingArgument, "pageIdx is required")
+		return nil, missing("pageIdx")
 	}
 	if err := m.ensure(ctx); err != nil {
 		return nil, err
@@ -169,7 +165,7 @@ func (m *Manager) closePage(ctx context.Context, raw json.RawMessage) (any, erro
 	}
 	i := *args.PageIdx
 	if i < 0 || i >= len(m.pages) {
-		return nil, toolerr.Newf(toolerr.CodePageNotFound, "no page at index %d (have %d)", i, len(m.pages))
+		return nil, mcptool.Errorf(toolerr.CodePageNotFound, "no page at index %d (have %d)", i, len(m.pages))
 	}
 	targetID := m.pages[i].targetID
 	if err := m.client.Call(ctx, "", "Target.closeTarget", map[string]any{"targetId": targetID}, nil); err != nil {
@@ -183,17 +179,15 @@ func (m *Manager) closePage(ctx context.Context, raw json.RawMessage) (any, erro
 	return map[string]any{"closed": i, "remaining": len(m.pages)}, nil
 }
 
-func (m *Manager) navigatePage(ctx context.Context, raw json.RawMessage) (any, error) {
-	var args struct {
-		URL     string `json:"url"`
-		Timeout int    `json:"timeout"`
-		WorkDir string `json:"work_dir"`
-	}
-	if err := decodeArgs(raw, &args); err != nil {
+type navigatePageArgs struct {
+	URL     string `json:"url"`
+	Timeout int    `json:"timeout"`
+	WorkDir string `json:"work_dir"`
+}
+
+func (m *Manager) navigatePage(ctx context.Context, args navigatePageArgs) (any, error) {
+	if err := blank("url", args.URL); err != nil {
 		return nil, err
-	}
-	if args.URL == "" {
-		return nil, toolerr.New(toolerr.CodeMissingArgument, "url is required")
 	}
 	if err := m.filter.checkURL(args.URL); err != nil {
 		return nil, err
@@ -242,7 +236,7 @@ func (m *Manager) navigateSession(ctx context.Context, sessionID, url string, ti
 		return "", err
 	}
 	if res.ErrorText != "" {
-		return "", toolerr.Newf(toolerr.CodeCDPError, "navigation to %s failed: %s", url, res.ErrorText)
+		return "", mcptool.Errorf(toolerr.CodeCDPError, "navigation to %s failed: %s", url, res.ErrorText)
 	}
 
 	select {
@@ -253,7 +247,7 @@ func (m *Manager) navigateSession(ctx context.Context, sessionID, url string, ti
 		if stateErr == nil && (state == "complete" || state == "interactive") {
 			return fmt.Sprintf("the load event was not observed within %s, but the document reached readyState %q", timeout, state), nil
 		}
-		return "", toolerr.Newf(toolerr.CodeTimeout,
+		return "", mcptool.Errorf(toolerr.CodeTimeout,
 			"load event not fired within %s for %s (document readyState %q)", timeout, url, state)
 	case <-ctx.Done():
 		return "", mapErr(ctx.Err())
@@ -286,21 +280,25 @@ func (m *Manager) documentReadyState(ctx context.Context, sessionID string) (str
 // reaching a state. Waiting for an element to appear or (just as often) to
 // go away — a spinner, an overlay — is the common need in automation that
 // text matching alone cannot express.
-func (m *Manager) waitFor(ctx context.Context, raw json.RawMessage) (any, error) {
-	var args struct {
-		Text     string `json:"text"`
-		Selector string `json:"selector"`
-		State    string `json:"state"`
-		Timeout  int    `json:"timeout"`
-	}
-	if err := decodeArgs(raw, &args); err != nil {
-		return nil, err
-	}
+type waitForArgs struct {
+	Text     string `json:"text"`
+	Selector string `json:"selector"`
+	State    string `json:"state"`
+	Timeout  int    `json:"timeout"`
+}
+
+func (m *Manager) waitFor(ctx context.Context, args waitForArgs) (any, error) {
+	oneOf := map[string]any{"one_of": []string{"text", "selector"}}
 	if args.Text == "" && args.Selector == "" {
-		return nil, toolerr.New(toolerr.CodeMissingArgument, "one of text or selector is required")
+		return nil, mcptool.NewError(toolerr.CodeMissingArgument, "one of text or selector is required").WithDetails(oneOf)
 	}
 	if args.Text != "" && args.Selector != "" {
-		return nil, toolerr.New(toolerr.CodeInvalidArguments, "text and selector are mutually exclusive")
+		return nil, mcptool.NewError(toolerr.CodeInvalidArguments, "text and selector are mutually exclusive").WithDetails(oneOf)
+	}
+	if args.Selector != "" {
+		if err := blank("selector", args.Selector); err != nil {
+			return nil, err
+		}
 	}
 
 	expr, describe, err := waitExpression(args.Text, args.Selector, args.State)
@@ -331,7 +329,7 @@ func (m *Manager) waitFor(ctx context.Context, raw json.RawMessage) (any, error)
 			return out, nil
 		}
 		if time.Now().After(deadline) {
-			return nil, toolerr.Newf(toolerr.CodeTimeout, "%s within %s", describeTimeout(args.Text, args.Selector, describe), timeout)
+			return nil, mcptool.Errorf(toolerr.CodeTimeout, "%s within %s", describeTimeout(args.Text, args.Selector, describe), timeout)
 		}
 		select {
 		case <-time.After(waitForPollInterval):
@@ -366,7 +364,7 @@ func waitExpression(text, selector, state string) (expr, describe string, err er
 	}
 	tmpl, ok := waitStates[state]
 	if !ok {
-		return "", "", toolerr.Newf(toolerr.CodeInvalidArguments,
+		return "", "", mcptool.Errorf(toolerr.CodeInvalidArguments,
 			"state must be visible, hidden, present, or absent (got %q)", state)
 	}
 	selJSON, _ := json.Marshal(selector)

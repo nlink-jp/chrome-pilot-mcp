@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nlink-jp/mcptool"
+
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/toolerr"
 )
 
@@ -84,21 +86,19 @@ func (m *Manager) handleScreencastFrame(sessionID string, params json.RawMessage
 	}()
 }
 
-func (m *Manager) screencastStart(ctx context.Context, raw json.RawMessage) (any, error) {
-	var args struct {
-		FilePath      string `json:"filePath"`
-		WorkDir       string `json:"work_dir"`
-		MaxWidth      int    `json:"maxWidth"`
-		EveryNthFrame int    `json:"everyNthFrame"`
-		Quality       int    `json:"quality"`
-		MaxFrames     int    `json:"maxFrames"`
-		MaxDurationMS int    `json:"maxDurationMs"`
-	}
-	if err := decodeArgs(raw, &args); err != nil {
-		return nil, err
-	}
+type screencastStartArgs struct {
+	FilePath      string `json:"filePath"`
+	WorkDir       string `json:"work_dir"`
+	MaxWidth      int    `json:"maxWidth"`
+	EveryNthFrame int    `json:"everyNthFrame"`
+	Quality       int    `json:"quality"`
+	MaxFrames     int    `json:"maxFrames"`
+	MaxDurationMS int    `json:"maxDurationMs"`
+}
+
+func (m *Manager) screencastStart(ctx context.Context, args screencastStartArgs) (any, error) {
 	if args.FilePath != "" && !strings.HasSuffix(args.FilePath, ".gif") {
-		return nil, toolerr.Newf(toolerr.CodeInvalidArguments,
+		return nil, mcptool.Errorf(toolerr.CodeInvalidArguments,
 			"filePath must end in .gif (this implementation records animated GIF, not webm/mp4): %q", args.FilePath)
 	}
 	// Validated here rather than at stop: the call that supplies a bad
@@ -119,7 +119,7 @@ func (m *Manager) screencastStart(ctx context.Context, raw json.RawMessage) (any
 	// (ADR-0006).
 	root, err := os.OpenRoot(wsRoot)
 	if err != nil {
-		return nil, toolerr.Newf(toolerr.CodeWorkspaceFailed, "open work_dir: %v", err)
+		return nil, mcptool.Errorf(toolerr.CodeWorkspaceFailed, "open work_dir: %v", err)
 	}
 	p, err := m.selectedPage(ctx)
 	if err != nil {
@@ -131,7 +131,7 @@ func (m *Manager) screencastStart(ctx context.Context, raw json.RawMessage) (any
 	if sc := m.col.screencasts[p.sessionID]; sc != nil && (sc.active || sc.stopping) {
 		m.col.mu.Unlock()
 		_ = root.Close()
-		return nil, toolerr.New(toolerr.CodeInvalidArguments, "a screencast is already recording on this page; call screencast_stop first")
+		return nil, mcptool.NewError(toolerr.CodeInvalidArguments, "a screencast is already recording on this page; call screencast_stop first")
 	}
 	maxFrames := args.MaxFrames
 	if maxFrames <= 0 {
@@ -223,11 +223,7 @@ func (m *Manager) forgetScreencast(sessionID string, sc *screencastState) {
 	}
 }
 
-func (m *Manager) screencastStop(ctx context.Context, raw json.RawMessage) (any, error) {
-	var args struct{}
-	if err := decodeArgs(raw, &args); err != nil {
-		return nil, err
-	}
+func (m *Manager) screencastStop(ctx context.Context) (any, error) {
 	p, err := m.selectedPage(ctx)
 	if err != nil {
 		return nil, err
@@ -237,7 +233,7 @@ func (m *Manager) screencastStop(ctx context.Context, raw json.RawMessage) (any,
 	sc := m.col.screencasts[p.sessionID]
 	if sc == nil || !sc.active {
 		m.col.mu.Unlock()
-		return nil, toolerr.New(toolerr.CodeScreencastNotActive, "no screencast is recording on the selected page")
+		return nil, mcptool.NewError(toolerr.CodeScreencastNotActive, "no screencast is recording on the selected page")
 	}
 	sc.active = false
 	sc.collecting = false
@@ -278,7 +274,7 @@ func (m *Manager) screencastStop(ctx context.Context, raw json.RawMessage) (any,
 		if limitHit != "" {
 			msg += " before the " + limitHit + " limit stopped the recording"
 		}
-		return nil, toolerr.New(toolerr.CodeScreencastNotActive, msg).WithDetails(map[string]any{
+		return nil, mcptool.NewError(toolerr.CodeScreencastNotActive, msg).WithDetails(map[string]any{
 			"truncatedBy": limitHit,
 			"hint":        "interact with the page or navigate while recording, or raise maxDurationMs",
 		})
@@ -367,7 +363,7 @@ func assembleGIF(frames []screencastFrame) (*gif.GIF, gifStats, error) {
 		canvas = canvas.Union(image.Rect(0, 0, cfg.Width, cfg.Height))
 	}
 	if canvas.Empty() {
-		return nil, stats, toolerr.New(toolerr.CodeScreencastNotActive, "no decodable frames captured")
+		return nil, stats, mcptool.NewError(toolerr.CodeScreencastNotActive, "no decodable frames captured")
 	}
 
 	g := &gif.GIF{Config: image.Config{
@@ -393,7 +389,7 @@ func assembleGIF(frames []screencastFrame) (*gif.GIF, gifStats, error) {
 		timestamps = append(timestamps, fr.timestamp)
 	}
 	if len(g.Image) == 0 {
-		return nil, stats, toolerr.New(toolerr.CodeScreencastNotActive, "no decodable frames captured")
+		return nil, stats, mcptool.NewError(toolerr.CodeScreencastNotActive, "no decodable frames captured")
 	}
 
 	// Delays: gap to the next frame, in centiseconds; the last frame reuses

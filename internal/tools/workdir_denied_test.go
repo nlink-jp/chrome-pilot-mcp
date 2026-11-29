@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"testing"
 
+	"github.com/nlink-jp/mcptool"
+
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/browser"
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/config"
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/toolerr"
@@ -16,7 +18,7 @@ import (
 // The layer these tests observe is Manager.workDir — the single function every
 // file-writing tool calls to turn a `work_dir` argument into a validated
 // directory, denied list and all. The resolver's own denial mechanics are
-// covered a layer below, in internal/workdir. A test that built its own
+// covered a layer below, in nlink-jp/mcptool's workdir. A test that built its own
 // Resolver{Denied: ...} would prove the mechanism and keep passing with the
 // wiring deleted, which is the defect this file exists to catch.
 
@@ -30,7 +32,7 @@ func wantDenied(t *testing.T, dir string) {
 		t.Fatalf("workDir(%q) accepted the server's own directory; want %s",
 			dir, toolerr.CodeWorkDirDenied)
 	}
-	var te *toolerr.Error
+	var te *mcptool.Error
 	if !errors.As(err, &te) {
 		t.Fatalf("workDir(%q) = %v, which is not a structured tool error", dir, err)
 	}

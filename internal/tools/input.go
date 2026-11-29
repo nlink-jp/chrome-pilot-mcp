@@ -5,7 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/nlink-jp/chrome-pilot-mcp/internal/mcpserver"
+	"github.com/nlink-jp/mcptool"
+
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/toolerr"
 )
 
@@ -16,7 +17,7 @@ func (m *Manager) resolveUID(uid string) (uidTarget, error) {
 	defer m.mu.Unlock()
 	t, ok := m.uids[uid]
 	if !ok {
-		return uidTarget{}, toolerr.Newf(toolerr.CodeElementNotFound,
+		return uidTarget{}, mcptool.Errorf(toolerr.CodeElementNotFound,
 			"unknown uid %q; call take_snapshot and use a uid from the fresh snapshot", uid)
 	}
 	return t, nil
@@ -39,7 +40,7 @@ func (m *Manager) elementCenter(ctx context.Context, t uidTarget) (float64, floa
 	}
 	q := res.Model.Content
 	if len(q) != 8 {
-		return 0, 0, toolerr.New(toolerr.CodeElementNotFound, "element has no layout box (hidden?)")
+		return 0, 0, mcptool.NewError(toolerr.CodeElementNotFound, "element has no layout box (hidden?)")
 	}
 	return (q[0] + q[2] + q[4] + q[6]) / 4, (q[1] + q[3] + q[5] + q[7]) / 4, nil
 }
@@ -74,18 +75,18 @@ func (m *Manager) mouseClickAt(ctx context.Context, sessionID string, x, y float
 func (m *Manager) finishInput(ctx context.Context, p *pageState, result map[string]any, includeSnapshot bool) (any, error) {
 	body, _ := json.Marshal(result)
 	if !includeSnapshot {
-		return mcpserver.RawResult{Content: []mcpserver.ContentBlock{
+		return mcptool.Blocks([]mcptool.Block{
 			{Type: "text", Text: string(body)},
-		}}, nil
+		}...), nil
 	}
 	text, err := m.snapshotText(ctx, p)
 	if err != nil {
 		return nil, err
 	}
-	return mcpserver.RawResult{Content: []mcpserver.ContentBlock{
+	return mcptool.Blocks([]mcptool.Block{
 		{Type: "text", Text: string(body)},
 		{Type: "text", Text: text},
-	}}, nil
+	}...), nil
 }
 
 // uidCenter resolves a uid on the selected page and returns its center.
@@ -107,17 +108,15 @@ func (m *Manager) uidCenter(ctx context.Context, uid string) (*pageState, float6
 	return p, x, y, nil
 }
 
-func (m *Manager) click(ctx context.Context, raw json.RawMessage) (any, error) {
-	var args struct {
-		UID             string `json:"uid"`
-		DblClick        bool   `json:"dblClick"`
-		IncludeSnapshot bool   `json:"includeSnapshot"`
-	}
-	if err := decodeArgs(raw, &args); err != nil {
+type clickArgs struct {
+	UID             string `json:"uid"`
+	DblClick        bool   `json:"dblClick"`
+	IncludeSnapshot bool   `json:"includeSnapshot"`
+}
+
+func (m *Manager) click(ctx context.Context, args clickArgs) (any, error) {
+	if err := blank("uid", args.UID); err != nil {
 		return nil, err
-	}
-	if args.UID == "" {
-		return nil, toolerr.New(toolerr.CodeMissingArgument, "uid is required")
 	}
 	p, x, y, err := m.uidCenter(ctx, args.UID)
 	if err != nil {
@@ -139,18 +138,19 @@ func (m *Manager) click(ctx context.Context, raw json.RawMessage) (any, error) {
 
 func sessionOf(p *pageState) string { return p.sessionID }
 
-func (m *Manager) clickAt(ctx context.Context, raw json.RawMessage) (any, error) {
-	var args struct {
-		X               *float64 `json:"x"`
-		Y               *float64 `json:"y"`
-		DblClick        bool     `json:"dblClick"`
-		IncludeSnapshot bool     `json:"includeSnapshot"`
+type clickAtArgs struct {
+	X               *float64 `json:"x"`
+	Y               *float64 `json:"y"`
+	DblClick        bool     `json:"dblClick"`
+	IncludeSnapshot bool     `json:"includeSnapshot"`
+}
+
+func (m *Manager) clickAt(ctx context.Context, args clickAtArgs) (any, error) {
+	if args.X == nil {
+		return nil, missing("x")
 	}
-	if err := decodeArgs(raw, &args); err != nil {
-		return nil, err
-	}
-	if args.X == nil || args.Y == nil {
-		return nil, toolerr.New(toolerr.CodeMissingArgument, "x and y are required")
+	if args.Y == nil {
+		return nil, missing("y")
 	}
 	p, err := m.selectedPage(ctx)
 	if err != nil {
@@ -169,16 +169,14 @@ func (m *Manager) clickAt(ctx context.Context, raw json.RawMessage) (any, error)
 	return m.finishInput(ctx, p, res, args.IncludeSnapshot)
 }
 
-func (m *Manager) hover(ctx context.Context, raw json.RawMessage) (any, error) {
-	var args struct {
-		UID             string `json:"uid"`
-		IncludeSnapshot bool   `json:"includeSnapshot"`
-	}
-	if err := decodeArgs(raw, &args); err != nil {
+type hoverArgs struct {
+	UID             string `json:"uid"`
+	IncludeSnapshot bool   `json:"includeSnapshot"`
+}
+
+func (m *Manager) hover(ctx context.Context, args hoverArgs) (any, error) {
+	if err := blank("uid", args.UID); err != nil {
 		return nil, err
-	}
-	if args.UID == "" {
-		return nil, toolerr.New(toolerr.CodeMissingArgument, "uid is required")
 	}
 	p, x, y, err := m.uidCenter(ctx, args.UID)
 	if err != nil {
@@ -199,17 +197,18 @@ func (m *Manager) hover(ctx context.Context, raw json.RawMessage) (any, error) {
 // dragstart/drop handlers do run — verified against a plain div with
 // ondragover/ondrop. Only DnD implementations that track raw pointer events
 // with their own movement thresholds may need more intermediate moves.
-func (m *Manager) drag(ctx context.Context, raw json.RawMessage) (any, error) {
-	var args struct {
-		FromUID         string `json:"from_uid"`
-		ToUID           string `json:"to_uid"`
-		IncludeSnapshot bool   `json:"includeSnapshot"`
-	}
-	if err := decodeArgs(raw, &args); err != nil {
+type dragArgs struct {
+	FromUID         string `json:"from_uid"`
+	ToUID           string `json:"to_uid"`
+	IncludeSnapshot bool   `json:"includeSnapshot"`
+}
+
+func (m *Manager) drag(ctx context.Context, args dragArgs) (any, error) {
+	if err := blank("from_uid", args.FromUID); err != nil {
 		return nil, err
 	}
-	if args.FromUID == "" || args.ToUID == "" {
-		return nil, toolerr.New(toolerr.CodeMissingArgument, "from_uid and to_uid are required")
+	if err := blank("to_uid", args.ToUID); err != nil {
+		return nil, err
 	}
 	p, fx, fy, err := m.uidCenter(ctx, args.FromUID)
 	if err != nil {
@@ -314,22 +313,23 @@ func (m *Manager) fillElement(ctx context.Context, uid, value string) error {
 		if res.ExceptionDetails.Exception != nil && res.ExceptionDetails.Exception.Description != "" {
 			desc = res.ExceptionDetails.Exception.Description
 		}
-		return toolerr.Newf(toolerr.CodeScriptFailed, "fill %s: %s", uid, desc)
+		return mcptool.Errorf(toolerr.CodeScriptFailed, "fill %s: %s", uid, desc)
 	}
 	return nil
 }
 
-func (m *Manager) fill(ctx context.Context, raw json.RawMessage) (any, error) {
-	var args struct {
-		UID             string  `json:"uid"`
-		Value           *string `json:"value"`
-		IncludeSnapshot bool    `json:"includeSnapshot"`
-	}
-	if err := decodeArgs(raw, &args); err != nil {
+type fillArgs struct {
+	UID             string  `json:"uid"`
+	Value           *string `json:"value"`
+	IncludeSnapshot bool    `json:"includeSnapshot"`
+}
+
+func (m *Manager) fill(ctx context.Context, args fillArgs) (any, error) {
+	if err := blank("uid", args.UID); err != nil {
 		return nil, err
 	}
-	if args.UID == "" || args.Value == nil {
-		return nil, toolerr.New(toolerr.CodeMissingArgument, "uid and value are required")
+	if args.Value == nil { // "" is a value: it clears the field
+		return nil, missing("value")
 	}
 	p, err := m.selectedPage(ctx)
 	if err != nil {
@@ -341,19 +341,22 @@ func (m *Manager) fill(ctx context.Context, raw json.RawMessage) (any, error) {
 	return m.finishInput(ctx, p, map[string]any{"filled": args.UID}, args.IncludeSnapshot)
 }
 
-func (m *Manager) fillForm(ctx context.Context, raw json.RawMessage) (any, error) {
-	var args struct {
-		Elements []struct {
-			UID   string `json:"uid"`
-			Value string `json:"value"`
-		} `json:"elements"`
-		IncludeSnapshot bool `json:"includeSnapshot"`
-	}
-	if err := decodeArgs(raw, &args); err != nil {
-		return nil, err
-	}
+type fillFormArgs struct {
+	Elements []struct {
+		UID   string `json:"uid"`
+		Value string `json:"value"`
+	} `json:"elements"`
+	IncludeSnapshot bool `json:"includeSnapshot"`
+}
+
+func (m *Manager) fillForm(ctx context.Context, args fillFormArgs) (any, error) {
 	if len(args.Elements) == 0 {
-		return nil, toolerr.New(toolerr.CodeMissingArgument, "elements is required")
+		return nil, mcptool.NewError(toolerr.CodeInvalidArguments, "elements is empty; name at least one element to fill").With("argument", "elements")
+	}
+	for i, e := range args.Elements {
+		if strings.TrimSpace(e.UID) == "" {
+			return nil, mcptool.Errorf(toolerr.CodeInvalidArguments, "elements[%d].uid is required", i).With("argument", "elements")
+		}
 	}
 	p, err := m.selectedPage(ctx)
 	if err != nil {
@@ -367,16 +370,14 @@ func (m *Manager) fillForm(ctx context.Context, raw json.RawMessage) (any, error
 	return m.finishInput(ctx, p, map[string]any{"filled": len(args.Elements)}, args.IncludeSnapshot)
 }
 
-func (m *Manager) typeText(ctx context.Context, raw json.RawMessage) (any, error) {
-	var args struct {
-		Text      *string `json:"text"`
-		SubmitKey string  `json:"submitKey"`
-	}
-	if err := decodeArgs(raw, &args); err != nil {
-		return nil, err
-	}
+type typeTextArgs struct {
+	Text      *string `json:"text"`
+	SubmitKey string  `json:"submitKey"`
+}
+
+func (m *Manager) typeText(ctx context.Context, args typeTextArgs) (any, error) {
 	if args.Text == nil {
-		return nil, toolerr.New(toolerr.CodeMissingArgument, "text is required")
+		return nil, missing("text")
 	}
 	p, err := m.selectedPage(ctx)
 	if err != nil {
@@ -397,16 +398,14 @@ func (m *Manager) typeText(ctx context.Context, raw json.RawMessage) (any, error
 	return withDialogNote(map[string]any{"typed": *args.Text}, dlg), nil
 }
 
-func (m *Manager) pressKey(ctx context.Context, raw json.RawMessage) (any, error) {
-	var args struct {
-		Key             string `json:"key"`
-		IncludeSnapshot bool   `json:"includeSnapshot"`
-	}
-	if err := decodeArgs(raw, &args); err != nil {
+type pressKeyArgs struct {
+	Key             string `json:"key"`
+	IncludeSnapshot bool   `json:"includeSnapshot"`
+}
+
+func (m *Manager) pressKey(ctx context.Context, args pressKeyArgs) (any, error) {
+	if err := blank("key", args.Key); err != nil {
 		return nil, err
-	}
-	if args.Key == "" {
-		return nil, toolerr.New(toolerr.CodeMissingArgument, "key is required")
 	}
 	p, err := m.selectedPage(ctx)
 	if err != nil {
@@ -425,18 +424,19 @@ func (m *Manager) pressKey(ctx context.Context, raw json.RawMessage) (any, error
 	return m.finishInput(ctx, p, res, args.IncludeSnapshot)
 }
 
-func (m *Manager) uploadFile(ctx context.Context, raw json.RawMessage) (any, error) {
-	var args struct {
-		UID             string `json:"uid"`
-		FilePath        string `json:"filePath"`
-		WorkDir         string `json:"work_dir"`
-		IncludeSnapshot bool   `json:"includeSnapshot"`
-	}
-	if err := decodeArgs(raw, &args); err != nil {
+type uploadFileArgs struct {
+	UID             string `json:"uid"`
+	FilePath        string `json:"filePath"`
+	WorkDir         string `json:"work_dir"`
+	IncludeSnapshot bool   `json:"includeSnapshot"`
+}
+
+func (m *Manager) uploadFile(ctx context.Context, args uploadFileArgs) (any, error) {
+	if err := blank("uid", args.UID); err != nil {
 		return nil, err
 	}
-	if args.UID == "" || args.FilePath == "" {
-		return nil, toolerr.New(toolerr.CodeMissingArgument, "uid and filePath are required")
+	if err := blank("filePath", args.FilePath); err != nil {
+		return nil, err
 	}
 	wsRoot, err := m.workDir(ctx, args.WorkDir)
 	if err != nil {
@@ -465,16 +465,14 @@ func (m *Manager) uploadFile(ctx context.Context, raw json.RawMessage) (any, err
 	return m.finishInput(ctx, p, map[string]any{"uploaded": path, "to": args.UID}, args.IncludeSnapshot)
 }
 
-func (m *Manager) handleDialog(ctx context.Context, raw json.RawMessage) (any, error) {
-	var args struct {
-		Action     string `json:"action"`
-		PromptText string `json:"promptText"`
-	}
-	if err := decodeArgs(raw, &args); err != nil {
-		return nil, err
-	}
+type handleDialogArgs struct {
+	Action     string `json:"action"`
+	PromptText string `json:"promptText"`
+}
+
+func (m *Manager) handleDialog(ctx context.Context, args handleDialogArgs) (any, error) {
 	if args.Action != "accept" && args.Action != "dismiss" {
-		return nil, toolerr.Newf(toolerr.CodeInvalidArguments, "action must be accept or dismiss, got %q", args.Action)
+		return nil, mcptool.Errorf(toolerr.CodeInvalidArguments, "action must be accept or dismiss, got %q", args.Action)
 	}
 	// Do not use selectedPage here: it refreshes via CDP calls that can be
 	// blocked while a dialog is open on some targets. Use the cached session.
@@ -486,14 +484,14 @@ func (m *Manager) handleDialog(ctx context.Context, raw json.RawMessage) (any, e
 	}
 	m.mu.Unlock()
 	if p == nil || p.sessionID == "" {
-		return nil, toolerr.New(toolerr.CodeDialogNotOpen, "no attached page")
+		return nil, mcptool.NewError(toolerr.CodeDialogNotOpen, "no attached page")
 	}
 
 	m.col.mu.Lock()
 	dlg := m.col.dialogs[p.sessionID]
 	m.col.mu.Unlock()
 	if dlg == nil {
-		return nil, toolerr.New(toolerr.CodeDialogNotOpen, "no dialog is open on the selected page")
+		return nil, mcptool.NewError(toolerr.CodeDialogNotOpen, "no dialog is open on the selected page")
 	}
 
 	params := map[string]any{"accept": args.Action == "accept"}
@@ -568,7 +566,7 @@ func parseKeyCombo(combo string) (int, keyDef, error) {
 		for _, tok := range strings.Split(modPart, "+") {
 			bit, ok := modifierBits[strings.ToLower(tok)]
 			if !ok {
-				return 0, keyDef{}, toolerr.Newf(toolerr.CodeInvalidArguments, "unknown modifier %q in %q", tok, combo)
+				return 0, keyDef{}, mcptool.Errorf(toolerr.CodeInvalidArguments, "unknown modifier %q in %q", tok, combo)
 			}
 			mods |= bit
 		}
@@ -578,7 +576,7 @@ func parseKeyCombo(combo string) (int, keyDef, error) {
 	}
 	r := []rune(keyPart)
 	if len(r) != 1 {
-		return 0, keyDef{}, toolerr.Newf(toolerr.CodeInvalidArguments, "unknown key %q in %q", keyPart, combo)
+		return 0, keyDef{}, mcptool.Errorf(toolerr.CodeInvalidArguments, "unknown key %q in %q", keyPart, combo)
 	}
 	ch := string(r[0])
 	upper := strings.ToUpper(ch)

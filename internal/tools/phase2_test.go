@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -17,7 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nlink-jp/chrome-pilot-mcp/internal/mcpserver"
+	"github.com/nlink-jp/mcptool"
+
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/toolerr"
 )
 
@@ -52,7 +52,7 @@ func TestClickElement(t *testing.T) {
 	if err != nil {
 		t.Fatalf("click: %v", err)
 	}
-	if !strings.Contains(out.(mcpserver.RawResult).Content[0].Text, `"clicked":"1_2"`) {
+	if !strings.Contains(blocksOf(t, out)[0].Text, `"clicked":"1_2"`) {
 		t.Errorf("result = %+v", out)
 	}
 
@@ -89,7 +89,7 @@ func TestClickUnknownUID(t *testing.T) {
 	snapshotFirst(t, m)
 
 	_, err := callTool(t, m.click, `{"uid":"9_9"}`)
-	var te *toolerr.Error
+	var te *mcptool.Error
 	if !errors.As(err, &te) || te.Code != toolerr.CodeElementNotFound {
 		t.Fatalf("want element_not_found, got %v", err)
 	}
@@ -104,7 +104,7 @@ func TestClickIncludeSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("click: %v", err)
 	}
-	blocks := out.(mcpserver.RawResult).Content
+	blocks := blocksOf(t, out)
 	if len(blocks) != 2 || !strings.Contains(blocks[1].Text, "Page snapshot") {
 		t.Errorf("expected result + snapshot blocks, got %+v", blocks)
 	}
@@ -184,7 +184,7 @@ func TestFillNotFillable(t *testing.T) {
 	snapshotFirst(t, m)
 
 	_, err := callTool(t, m.fill, `{"uid":"1_2","value":"x"}`)
-	var te *toolerr.Error
+	var te *mcptool.Error
 	if !errors.As(err, &te) || te.Code != toolerr.CodeScriptFailed {
 		t.Fatalf("want script_failed, got %v", err)
 	}
@@ -199,7 +199,7 @@ func TestFillForm(t *testing.T) {
 	if err != nil {
 		t.Fatalf("fill_form: %v", err)
 	}
-	if !strings.Contains(out.(mcpserver.RawResult).Content[0].Text, `"filled":2`) {
+	if !strings.Contains(blocksOf(t, out)[0].Text, `"filled":2`) {
 		t.Errorf("result = %+v", out)
 	}
 	if n := f.callCount("Runtime.callFunctionOn"); n != 2 {
@@ -311,7 +311,7 @@ func TestUploadFile(t *testing.T) {
 	}
 
 	_, err := callTool(t, m.uploadFile, `{"uid":"1_3","filePath":"no-such-file.bin","work_dir":`+quote(work)+`}`)
-	var te *toolerr.Error
+	var te *mcptool.Error
 	if !errors.As(err, &te) || te.Code != toolerr.CodeInvalidArguments {
 		t.Errorf("missing file should be invalid_arguments, got %v", err)
 	}
@@ -354,7 +354,7 @@ func TestUploadFileTakesOnlyAFileUnderWorkDir(t *testing.T) {
 			snapshotFirst(t, m)
 			_, err := callTool(t, m.uploadFile,
 				`{"uid":"1_3","filePath":`+quote(tc.filePath)+`,"work_dir":`+quote(work)+`}`)
-			var te *toolerr.Error
+			var te *mcptool.Error
 			if !errors.As(err, &te) || te.Code != tc.code {
 				t.Fatalf("want %s, got %v", tc.code, err)
 			}
@@ -371,7 +371,7 @@ func TestUploadFileTakesOnlyAFileUnderWorkDir(t *testing.T) {
 	m := newTestManager(t, Config{}, f)
 	snapshotFirst(t, m)
 	_, err := callTool(t, m.uploadFile, `{"uid":"1_3","filePath":`+quote(outside)+`}`)
-	var te *toolerr.Error
+	var te *mcptool.Error
 	if !errors.As(err, &te) || te.Code != toolerr.CodeWorkDirRequired {
 		t.Errorf("no work_dir: want work_dir_required, got %v", err)
 	}
@@ -383,7 +383,7 @@ func TestHandleDialog(t *testing.T) {
 
 	// No attached page yet → dialog_not_open.
 	_, err := callTool(t, m.handleDialog, `{"action":"accept"}`)
-	var te *toolerr.Error
+	var te *mcptool.Error
 	if !errors.As(err, &te) || te.Code != toolerr.CodeDialogNotOpen {
 		t.Fatalf("want dialog_not_open, got %v", err)
 	}
@@ -628,7 +628,7 @@ func TestScreencastGIF(t *testing.T) {
 
 	// Stop without start.
 	_, err := callTool(t, m.screencastStop, `{}`)
-	var te *toolerr.Error
+	var te *mcptool.Error
 	if !errors.As(err, &te) || te.Code != toolerr.CodeScreencastNotActive {
 		t.Fatalf("want screencast_not_active, got %v", err)
 	}
@@ -902,7 +902,7 @@ func TestScreencastRejectsNonGIFPath(t *testing.T) {
 	m := newTestManager(t, Config{}, f)
 
 	_, err := callTool(t, m.screencastStart, `{"work_dir":`+quote(resolvedTempDir(t))+`,"filePath":"/tmp/x.webm"}`)
-	var te *toolerr.Error
+	var te *mcptool.Error
 	if !errors.As(err, &te) || te.Code != toolerr.CodeInvalidArguments {
 		t.Fatalf("want invalid_arguments for .webm, got %v", err)
 	}
@@ -941,7 +941,7 @@ func TestACancelledScreencastStopStopsChromeAndWritesNoGIF(t *testing.T) {
 		sc := m.col.screencasts["sess-T1"]
 		return sc != nil && len(sc.frames) == 1
 	})
-	if _, err := m.screencastStop(ctx, json.RawMessage(`{}`)); !errors.Is(err, context.Canceled) {
+	if _, err := m.screencastStop(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatalf("screencast_stop = %v, want the cancellation", err)
 	}
 	if n := len(f.callsOf("Page.stopScreencast")); n != 1 {
@@ -969,7 +969,7 @@ func TestACancelledScreenshotWritesNothing(t *testing.T) {
 		ws = resolved
 	}
 	m := newTestManager(t, Config{}, f)
-	if _, err := m.takeScreenshot(ctx, json.RawMessage(`{"work_dir":`+quote(ws)+`}`)); !errors.Is(err, context.Canceled) {
+	if _, err := m.takeScreenshot(ctx, takeScreenshotArgs{WorkDir: ws}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("take_screenshot = %v, want the cancellation", err)
 	}
 	if shots, _ := filepath.Glob(filepath.Join(ws, "screenshots", "*")); len(shots) != 0 {
@@ -995,7 +995,7 @@ func TestACancelledScreencastStartStopsChrome(t *testing.T) {
 		ws = resolved
 	}
 	m := newTestManager(t, Config{}, f)
-	if _, err := m.screencastStart(ctx, json.RawMessage(`{"work_dir":`+quote(ws)+`,"maxDurationMs":60000}`)); !errors.Is(err, context.Canceled) {
+	if _, err := m.screencastStart(ctx, screencastStartArgs{WorkDir: ws, MaxDurationMS: 60000}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("screencast_start = %v, want the cancellation", err)
 	}
 	waitUntil(t, "the stop sent", func() bool { return len(f.callsOf("Page.stopScreencast")) == 1 })
@@ -1018,7 +1018,7 @@ func TestAStartWhileTheStopIsSentIsRefused(t *testing.T) {
 	var m *Manager
 	startErr := make(chan error, 1)
 	f.overrides["Page.stopScreencast"] = func(string, map[string]any) (any, string) {
-		_, err := m.screencastStart(context.Background(), json.RawMessage(`{"work_dir":`+quote(ws)+`}`))
+		_, err := m.screencastStart(context.Background(), screencastStartArgs{WorkDir: ws})
 		startErr <- err
 		return map[string]any{}, ""
 	}

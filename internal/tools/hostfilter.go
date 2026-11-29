@@ -4,6 +4,8 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/nlink-jp/mcptool"
+
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/toolerr"
 )
 
@@ -102,7 +104,7 @@ func (f hostFilter) checkURL(rawURL string) error {
 		return nil
 	}
 	if ok, reason := f.urlAllowed(rawURL); !ok {
-		return toolerr.New(toolerr.CodeHostNotAllowed, reason).WithDetails(map[string]any{
+		return mcptool.NewError(toolerr.CodeHostNotAllowed, reason).WithDetails(map[string]any{
 			"url": rawURL,
 		})
 	}

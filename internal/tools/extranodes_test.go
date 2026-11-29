@@ -5,7 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nlink-jp/chrome-pilot-mcp/internal/mcpserver"
+	"github.com/nlink-jp/mcptool"
+
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/toolerr"
 )
 
@@ -47,7 +48,7 @@ func TestSnapshotRecoversUnnamedClickables(t *testing.T) {
 	if err != nil {
 		t.Fatalf("take_snapshot: %v", err)
 	}
-	text := out.(mcpserver.RawResult).Content[0].Text
+	text := blocksOf(t, out)[0].Text
 
 	if !strings.Contains(text, "Interactive elements not exposed in the accessibility tree") {
 		t.Fatalf("missing extra section:\n%s", text)
@@ -112,7 +113,7 @@ func TestExtraNodeCorrelationMismatchIsSafe(t *testing.T) {
 	if err != nil {
 		t.Fatalf("snapshot should still succeed: %v", err)
 	}
-	text := out.(mcpserver.RawResult).Content[0].Text
+	text := blocksOf(t, out)[0].Text
 	if strings.Contains(text, "Interactive elements not exposed") {
 		t.Errorf("must not list extras on mismatch:\n%s", text)
 	}
@@ -137,7 +138,7 @@ func TestExtraPassFailureDoesNotFailSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("snapshot must survive a failing extra pass: %v", err)
 	}
-	if !strings.Contains(out.(mcpserver.RawResult).Content[0].Text, "uid=1_1 RootWebArea") {
+	if !strings.Contains(blocksOf(t, out)[0].Text, "uid=1_1 RootWebArea") {
 		t.Errorf("accessibility tree missing")
 	}
 }
@@ -176,7 +177,7 @@ func TestStaleUIDAfterNewSnapshot(t *testing.T) {
 	}
 
 	_, err := callTool(t, m.click, `{"uid":"1_4"}`)
-	var te *toolerr.Error
+	var te *mcptool.Error
 	if !errors.As(err, &te) || te.Code != toolerr.CodeElementNotFound {
 		t.Fatalf("stale uid should be element_not_found, got %v", err)
 	}

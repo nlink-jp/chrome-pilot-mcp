@@ -2,6 +2,47 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **The MCP tools run on the organization's tool-conventions module,
+  nlink-jp/mcptool** (ADR-0010, organization ADR-031): arguments are decoded
+  before a tool runs, the server is run by mcptool's `serve.Run`, the
+  work_dir resolver is mcptool's, and the error type is mcptool's. What a
+  client sees:
+  - **Argument errors name the argument** in `details.argument`. A required
+    argument left out (or `null`) is `missing_argument`, worded
+    `missing required argument "…"`; an empty or whitespace-only one is
+    `invalid_arguments`, still worded "… is required" (an empty one was
+    `missing_argument`). `drag` and `upload_file` name each argument on its
+    own; `resize_page` names the dimension that is not positive; `wait_for`
+    with neither or both of `text` and `selector` carries
+    `details.one_of`.
+  - An unknown name, a name in another case or a wrong type is worded
+    `unknown argument "…"` / `argument "…" must be …`.
+  - `<`, `>` and `&` arrive unescaped in results and error texts. The values
+    are the same.
+  - With several problems in one call, the first one reported may change
+    (unknown → missing → type).
+  - The `work_dir_required` message is unchanged.
+
+### Fixed
+
+- A name in another case (`URL`, `Work_dir`) was accepted as the declared
+  one. It is refused as an unknown argument.
+- The input schemas were not closed: none set `additionalProperties:false`.
+  Every tool's top level does now.
+- `list_pages` did not read its arguments and accepted unknown names.
+- A required string of whitespace only (`uid`, `url`, `key`, `function`, a
+  `fill_form` element's `uid`, …) passed the check and reached Chrome. It is
+  refused as empty.
+- An error with no code came back as plain text, and a result that could
+  not be encoded as a JSON-RPC error. Both are `internal_error`.
+
+### Dependencies
+
+- `github.com/nlink-jp/mcptool` v0.1.6 is added; `github.com/nlink-jp/mcp`
+  becomes v0.4.0 (mcptool requires it).
+
 ## [0.11.0] - 2026-11-28
 
 ### Added
