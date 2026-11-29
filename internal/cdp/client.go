@@ -131,7 +131,9 @@ func (c *Client) Call(ctx context.Context, sessionID, method string, params, res
 	}
 	if err := c.conn.WriteMessage(payload); err != nil {
 		c.dropPending(id)
-		return fmt.Errorf("cdp: write %s: %w", method, err)
+		// A write that fails means the connection is gone, even before the
+		// read loop notices.
+		return fmt.Errorf("%w: write %s: %v", ErrClosed, method, err)
 	}
 
 	select {

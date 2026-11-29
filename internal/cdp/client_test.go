@@ -229,3 +229,19 @@ func TestCallAfterClose(t *testing.T) {
 		t.Errorf("want ErrClosed, got %v", err)
 	}
 }
+
+type brokenWriteConn struct{ done chan struct{} }
+
+func (c brokenWriteConn) ReadMessage() ([]byte, error) { <-c.done; return nil, io.EOF }
+func (c brokenWriteConn) WriteMessage([]byte) error    { return errors.New("broken pipe") }
+func (c brokenWriteConn) Close() error                 { close(c.done); return nil }
+
+// A write that fails is the connection gone: ErrClosed, even before the read
+// loop has noticed.
+func TestAFailedWriteIsErrClosed(t *testing.T) {
+	c := New(brokenWriteConn{done: make(chan struct{})})
+	defer c.Close()
+	if err := c.Call(context.Background(), "", "Target.getTargets", nil, nil); !errors.Is(err, ErrClosed) {
+		t.Errorf("Call over a broken write: %v", err)
+	}
+}
