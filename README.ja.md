@@ -218,6 +218,9 @@ allow_hosts = ["example.com", "*.example.com"]
 ## ブラウザプロファイル
 
 既定では毎回使い捨てプロファイルを作り、終了時に削除します。
+使い捨てのプロファイルは偽のキーチェーンで起動するので、macOS のログインキーチェーン
+（ふだんの Chrome の Cookie を守る鍵がある）を読まず、キーチェーンを求めるダイアログも
+出しません。永続のプロファイルは本物のキーチェーンを使います。
 `--profile <name>` はこのサーバー自身のディレクトリ(macOS では
 `~/Library/Application Support/chrome-pilot-mcp`、Linux では `~/.config/chrome-pilot-mcp`、
 Windows では `%AppData%\chrome-pilot-mcp`)の `profiles/<name>`(パーミッション 0700) に永続化し、ログイン状態を回にまたいで保持します。

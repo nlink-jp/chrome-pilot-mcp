@@ -57,6 +57,16 @@ impossible.
    the launcher detects this and converts it into a clear
    `browser_launch_failed`: "profile is in use by another Chrome
    instance" (instead of the raw "exited before printing endpoint").
+5. *(Added 2026-11-29.)* **A throwaway profile does not touch the user's
+   secret store.** It is launched with `--use-mock-keychain` and
+   `--password-store=basic`. Without them, Chrome on macOS read the
+   "Chrome Safe Storage" key from the login keychain — the key that protects
+   the cookies of the user's own Chrome — into the browser this server
+   drives, and asked for a keychain with a dialog when it found none (the
+   operator saw the dialog on launches through the MCP server). Nothing in a
+   throwaway profile outlives the server, so a mock store loses nothing. A
+   persistent profile (`--profile`, `--user-data-dir`) keeps the real store:
+   its logins are what it exists to keep, and they stay encrypted at rest.
 
 ### Security framing
 

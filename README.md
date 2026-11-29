@@ -231,6 +231,9 @@ allow_hosts = ["example.com", "*.example.com"]
 ## Browser profiles
 
 By default each run gets a throwaway profile that is deleted on shutdown.
+It is launched with a mock keychain, so it never reads the macOS login
+keychain (where the key to your own Chrome's cookies lives) or asks for one;
+a persistent profile keeps the real keychain.
 `--profile <name>` keeps one under `profiles/<name>` in this server's own
 directory (`~/Library/Application Support/chrome-pilot-mcp` on macOS,
 `~/.config/chrome-pilot-mcp` on Linux, `%AppData%\chrome-pilot-mcp` on Windows;

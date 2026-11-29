@@ -25,6 +25,16 @@
     (unknown → missing → type).
   - The `work_dir_required` message is unchanged.
 
+### Security
+
+- **A throwaway profile no longer touches the user's keychain** (ADR-0003
+  decision 5). Chrome on macOS read the "Chrome Safe Storage" key — the
+  key to the cookies of the user's own Chrome — from the login keychain
+  into the browser this server drives, and asked for a keychain with a
+  dialog where it found none. The default, throwaway profile is launched
+  with `--use-mock-keychain` and `--password-store=basic`; a persistent
+  profile (`--profile`, `--user-data-dir`) keeps the real store.
+
 ### Fixed
 
 - A name in another case (`URL`, `Work_dir`) was accepted as the declared

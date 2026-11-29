@@ -14,7 +14,7 @@ import (
 )
 
 func TestBuildArgs(t *testing.T) {
-	args := buildArgs("/tmp/profile", false)
+	args := buildArgs("/tmp/profile", false, false)
 
 	for _, want := range []string{
 		"--remote-debugging-port=0",
@@ -37,9 +37,30 @@ func TestBuildArgs(t *testing.T) {
 		t.Errorf("last arg should be about:blank, got %q", args[len(args)-1])
 	}
 
-	headless := buildArgs("/tmp/profile", true)
+	headless := buildArgs("/tmp/profile", true, false)
 	if !slices.Contains(headless, "--headless=new") {
 		t.Errorf("headless args missing --headless=new: %v", headless)
+	}
+}
+
+// A throwaway profile does not touch the user's keychain or keyring; a
+// persistent one keeps the real store, where its logins live (ADR-0003).
+func TestOnlyAThrowawayProfileUsesTheMockKeychain(t *testing.T) {
+	store := []string{"--use-mock-keychain", "--password-store=basic"}
+	throwaway := buildArgs("/tmp/profile", true, true)
+	for _, want := range store {
+		if !slices.Contains(throwaway, want) {
+			t.Errorf("throwaway args missing %q: %v", want, throwaway)
+		}
+	}
+	if throwaway[len(throwaway)-1] != "about:blank" {
+		t.Errorf("last arg should be about:blank, got %q", throwaway[len(throwaway)-1])
+	}
+	persistent := buildArgs("/tmp/profile", true, false)
+	for _, not := range store {
+		if slices.Contains(persistent, not) {
+			t.Errorf("a persistent profile is given %q: its logins would not survive", not)
+		}
 	}
 }
 
@@ -197,5 +218,41 @@ func TestACancelledLaunchStopsWaitingAndKillsChrome(t *testing.T) {
 	}
 	if time.Since(start) > 5*time.Second {
 		t.Errorf("a cancelled launch waited %s", time.Since(start))
+	}
+}
+
+// Launch wires the profile's kind into the command line: the default,
+// throwaway profile gets the mock keychain, an explicit --user-data-dir does
+// not (ADR-0003).
+func TestLaunchGivesOnlyAThrowawayProfileTheMockKeychain(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		opts     func(dir string) Options
+		wantMock bool
+	}{
+		{"throwaway", func(string) Options { return Options{} }, true},
+		{"user-data-dir", func(dir string) Options { return Options{UserDataDir: filepath.Join(dir, "profile")} }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			exe, argv := filepath.Join(dir, "fake-chrome"), filepath.Join(dir, "argv")
+			script := "#!/bin/sh\nfor a in \"$@\"; do echo \"$a\" >> '" + argv + "'; done\n" +
+				"echo 'DevTools listening on ws://127.0.0.1:9/devtools/browser/x' >&2\nexec sleep 30\n"
+			if err := os.WriteFile(exe, []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			o := tc.opts(dir)
+			o.ExecutablePath = exe
+			br, err := Launch(context.Background(), o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer br.Close()
+			b, _ := os.ReadFile(argv)
+			got := strings.Contains(string(b), "--use-mock-keychain\n")
+			if got != tc.wantMock {
+				t.Errorf("--use-mock-keychain passed = %v, want %v:\n%s", got, tc.wantMock, b)
+			}
+		})
 	}
 }

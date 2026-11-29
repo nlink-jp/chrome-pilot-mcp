@@ -95,7 +95,7 @@ func Launch(ctx context.Context, opts Options) (*Browser, error) {
 		userDataDir = dir
 	}
 
-	args := buildArgs(userDataDir, opts.Headless)
+	args := buildArgs(userDataDir, opts.Headless, tempProfile)
 	// Chrome outlives the call that launched it: its end is Close, called
 	// when the server shuts down. ctx bounds only the wait for the endpoint
 	// below. With exec.CommandContext the call's ctx would kill Chrome as
@@ -176,7 +176,15 @@ func awaitEndpoint(ctx context.Context, stderr io.Reader, userDataDir string) (s
 }
 
 // buildArgs returns the Chrome command line. Kept pure for testing.
-func buildArgs(userDataDir string, headless bool) []string {
+//
+// A throwaway profile keeps away from the user's own secret store: on macOS
+// Chrome otherwise reads the "Chrome Safe Storage" key from the login
+// keychain — the key that protects the cookies of the user's own Chrome — and
+// asks for a keychain where it finds none; on Linux it would use the desktop
+// keyring. Nothing in a throwaway profile outlives the server, so a mock
+// keychain and the basic password store lose nothing. A persistent profile
+// keeps the real store: its logins are what it exists to keep (ADR-0003).
+func buildArgs(userDataDir string, headless, throwaway bool) []string {
 	args := []string{
 		// Port 0 = ephemeral; Chrome binds loopback by default and we never
 		// pass --remote-debugging-address.
@@ -190,6 +198,9 @@ func buildArgs(userDataDir string, headless bool) []string {
 		"--disable-component-update",
 		"--disable-sync",
 		"--metrics-recording-only",
+	}
+	if throwaway {
+		args = append(args, "--use-mock-keychain", "--password-store=basic")
 	}
 	if headless {
 		args = append(args, "--headless=new")
