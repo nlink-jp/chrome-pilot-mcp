@@ -226,3 +226,26 @@ func TestEveryWorkDirToolTakesItFromMeta(t *testing.T) {
 		}
 	}
 }
+
+// fill_form looks every uid up before it fills anything: a stale uid late in
+// the list leaves the form as it was.
+func TestFillFormChecksEveryUIDFirst(t *testing.T) {
+	f := newFakeChrome(t, "https://example.com/")
+	m := newTestManager(t, Config{}, f)
+	if _, err := callTool(t, m.takeSnapshot, `{}`); err != nil {
+		t.Fatal(err)
+	}
+	var known string
+	for uid := range m.uids {
+		known = uid
+		break
+	}
+	before := f.callCount("Runtime.callFunctionOn")
+	_, err := callTool(t, m.fillForm, `{"elements":[{"uid":`+quote(known)+`,"value":"a"},{"uid":"9_9","value":"b"}]}`)
+	if !isCode(err, toolerr.CodeElementNotFound) {
+		t.Fatalf("a stale uid: %v", err)
+	}
+	if n := f.callCount("Runtime.callFunctionOn") - before; n != 0 {
+		t.Errorf("%d fills ran before the stale uid was found", n)
+	}
+}

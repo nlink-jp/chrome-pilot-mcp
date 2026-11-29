@@ -365,6 +365,13 @@ func (m *Manager) fillForm(ctx context.Context, args fillFormArgs) (any, error) 
 	if err != nil {
 		return nil, err
 	}
+	// Every uid is looked up before any field is filled, so a stale one late
+	// in the list does not leave the form half filled.
+	for _, e := range args.Elements {
+		if _, err := m.resolveUID(e.UID); err != nil {
+			return nil, err
+		}
+	}
 	for _, e := range args.Elements {
 		if err := m.fillElement(ctx, e.UID, *e.Value); err != nil {
 			return nil, err
