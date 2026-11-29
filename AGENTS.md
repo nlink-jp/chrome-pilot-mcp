@@ -65,9 +65,10 @@ docs/{en,ja}/               # RFP; en has no suffix, ja uses *.ja.md
 - `cmd/` deliberately deviates from the org's cobra scaffold (stdlib `flag`).
   `--version` and `version` must keep printing identical strings — a test
   pins this, and the shared homebrew formula's `brew test` calls `--version`.
-- The 4 skeleton packages under `internal/` are ported from data-toolbox-mcp;
-  keep fixes in sync conceptually (they are copies, not a shared module —
-  the org forbids local `replace` directives).
+- No copied skeleton is left: the MCP protocol is nlink-jp/mcp's and the tool
+  conventions (registration, argument decoding, errors, serving, the
+  work_dir adapter) are nlink-jp/mcptool's (ADR-0009, ADR-0010). Fix a
+  convention in mcptool and raise the floor, never with a local copy here.
 - MCP owns stdout. All logging must go to stderr (slog), never stdout.
 - Tool names/schemas mirror the Apache-2.0 upstream; keep the inspired-by
   attribution in both READMEs when renaming or adding tools.
