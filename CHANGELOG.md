@@ -50,16 +50,23 @@
 - **After Chrome went away** (exited, crashed, closed), every call failed with
   "cdp: connection closed" until the server restarted. The next call now
   starts a new Chrome (or attaches again) and answers `browser_restarted`,
-  retryable, saying that the old pages, uids, dialogs and recordings are gone.
+  retryable, saying that the old pages, uids, dialogs and recordings are gone
+  — also when the first relaunch fails. A call during which Chrome goes
+  away is `browser_closed`, retryable. A Chrome whose connection was lost is
+  sent SIGTERM and given its grace before it is killed (it was killed after
+  10 s). A failed re-attach is `attach_failed` (it was
+  `browser_launch_failed`).
 - `emulate` checked a later argument only after applying the earlier ones (a
   bad `viewport` after `colorScheme: "dark"` left the page dark), and
   `type_text` refused a bad `submitKey` after typing the text. Every argument
   is now checked before anything is applied.
 - A `fill_form` element without a `value` cleared the field. It is refused
-  (`""` still clears it).
+  (`""` still clears it). Every uid is looked up before anything is filled.
 - `resize_page` declared its dimensions as numbers and refused `1.5` as "must
   be a number"; it declares integers.
-- Every argument error now names the argument in `details.argument`
+- Every argument error now names the argument in `details.argument` (or,
+  for `wait_for`'s `text` and `selector` together, lists both in
+  `details.one_of`)
   (`action`, `key`, `submitKey`, `format`, `colorScheme`, `networkConditions`,
   `geolocation`, `viewport`, `extraHttpHeaders`, `state`, `filePath`,
   `msgid`, `reqid`, …).

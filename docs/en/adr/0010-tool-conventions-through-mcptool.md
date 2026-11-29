@@ -72,7 +72,7 @@ Follow mcptool's migration policy (`docs/en/migration.md`, up to v0.1.6). The it
    - The contract tests run over the real `tools/list` answer (`registeredTools`).
    - `tooltest.ProbeMatrix` and `tooltest.SchemaContract` run against the real tool table.
    - Every tool refuses an unknown name and a name in another case, by name, with nothing reaching Chrome.
-   - The 34 refusals made before Chrome is asked are compared whole (code, message, details).
+   - The 32 refusals made before Chrome is asked are compared whole (code, message, details).
    - The work_dir path: a call naming it only in `_meta` works there, the argument wins over `_meta`, and with neither the `work_dir_required` message is compared character for character.
    - So is that results arrive with `<`, `>` and `&` unescaped, that `serve` sets no `Workers` or `QueueDepth` (AST), and that mcptool's warnings reach stderr.
    - Before and after are compared with `mcpsnap` v0.1.6 (before: v0.11.0; after: the `dist/` binary; both with HOME cut off). `list_pages` is not called (it launches Chrome). Every one of the 98 calls sent is refused while its arguments are read, and Chrome is never launched.
@@ -101,11 +101,16 @@ These changes are one commit: all of them follow from replacing the shell with m
 
 Found by the independent verification of this migration (present since v0.11.0, fixed in the same release):
 
-- **After the Chrome being driven exited, crashed or was closed, every call failed with "cdp: connection closed" until the server restarted.** The next call starts a new Chrome (or attaches again), forgets the old pages, uids, dialogs, file grants and recordings, and answers `browser_restarted`, retryable. The call that finds it does not succeed, so pages and uids the caller knew of are never silently taken to mean something else. The connection is an atomic pointer (frame acks, the Fetch guard and a recording's timer read it outside m.mu). The operator chose to include this in this release.
+- **After the Chrome being driven exited, crashed or was closed, every call failed with "cdp: connection closed" until the server restarted.** The next call starts a new Chrome (or attaches again), forgets the old pages, uids, dialogs, file grants and recordings, and answers `browser_restarted`, retryable. The call that finds it does not succeed, so pages and uids the caller knew of are never silently taken to mean something else. The connection is an atomic pointer (frame acks, the Fetch guard and a recording's timer read it outside m.mu). The operator chose to include this in this release. The second verification found more, fixed with it:
+  - A relaunch that failed once let the next call go ahead on the new Chrome without `browser_restarted`. Dropping the old one sets a pending report, cleared only once `browser_restarted` has been answered.
+  - While there was no connection (after a failed relaunch, say), a background goroutine could call a nil connection and panic. With none, `conn` returns a closed client that answers every call `cdp.ErrClosed`.
+  - A call during which Chrome went away was `internal_error` "cdp: connection closed". It is `browser_closed`, retryable. `handle_dialog`, `get_console_message` and `get_network_request`, which read only records, notice the crash and relaunch too (and do not launch a Chrome that was never started).
+  - When only the connection was lost and Chrome was still running, it was killed after 10 s (a persistent profile would lose what it was writing). It is sent SIGTERM first and given the grace to shut down cleanly before the kill.
+  - A failed re-attach was `browser_launch_failed` although nothing was launched. It is `attach_failed`, and the report says the server attached again.
 - `emulate` checked a later argument only after applying the earlier ones (a bad `viewport` after `colorScheme: "dark"` was refused with the page left dark), and `type_text` refused a bad `submitKey` after typing the text. Both check every argument before applying anything.
-- A `fill_form` element with `value` left out silently cleared the field (mcptool does not check nested required). It is refused.
+- A `fill_form` element with `value` left out silently cleared the field (mcptool does not check nested required). It is refused. `fill_form` looks every uid up before it fills anything (a stale uid late in the list was found with the form half filled).
 - `resize_page`'s schema said number while it read an integer, refusing `1.5` as "must be a number". It says integer.
-- Many value errors had no `details.argument`. All have it.
+- Many value errors had no `details.argument`. All have it (`wait_for`'s errors about `text` and `selector` together carry `details.one_of` instead, as they name no single argument).
 - A second `screencast_start` on a recording page was `invalid_arguments`. It is a state error: `screencast_active`.
 
 ## Consequences

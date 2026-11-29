@@ -70,7 +70,7 @@ mcptool の移行の方針（`docs/ja/migration.ja.md`、v0.1.6 まで）に従�
    - 契約の試験は `tools/list` の本物の答えで回す（`registeredTools`）。
    - 本物のツールの表に対して、`tooltest.ProbeMatrix` と `tooltest.SchemaContract` を当てる。
    - 全ツールで、未知の名前と大文字小文字の違う名前を名前つきで断り、Chrome に何も届かないことを確かめる。
-   - Chrome に届く前の断り 34 通りを、答えの全体（コード・文・details）で比べる。
+   - Chrome に届く前の断り 32 通りを、答えの全体（コード・文・details）で比べる。
    - work_dir の経路: `_meta` だけで渡すと仕事をし、引数が `_meta` に勝ち、どちらも無ければ `work_dir_required` を一字一句比べる。
    - 結果が `<`・`>`・`&` を逃がさずに届くこと、`serve` が `Workers`・`QueueDepth` を設定しないこと（AST）、mcptool の警告が stderr に届くことも確かめる。
    - 移行の前後を `mcpsnap` v0.1.6 で比べる。前は v0.11.0、後は `dist/` のバイナリで、どちらも HOME を切り離して走らせた。`list_pages` は呼ばない（Chrome を起動する）。送る 98 の呼び出しはどれも読み取りで断られ、Chrome は起動しない。
@@ -99,11 +99,16 @@ mcptool の移行の方針（`docs/ja/migration.ja.md`、v0.1.6 まで）に従�
 
 この移行の独立検証で見つかったもの（v0.11.0 からあった。同じ版で直す）:
 
-- **操作していた Chrome が終わる・落ちる・閉じられると、サーバを起動し直すまで、すべての呼び出しが「cdp: connection closed」で失敗した。** 次の呼び出しで新しい Chrome を起動し（attach なら接続し直し）、古いページ・uid・ダイアログ・ファイルの許可・録画を捨てて、`browser_restarted`（再試行できる）で答える。知っていたページや uid に黙って別のものを当てないため、見つけた呼び出しは成功させない。接続は原子的なポインタにした（フレームの確認・Fetch の見張り・録画のタイマーが m.mu の外で読む）。利用者の判断で、この版に入れた。
+- **操作していた Chrome が終わる・落ちる・閉じられると、サーバを起動し直すまで、すべての呼び出しが「cdp: connection closed」で失敗した。** 次の呼び出しで新しい Chrome を起動し（attach なら接続し直し）、古いページ・uid・ダイアログ・ファイルの許可・録画を捨てて、`browser_restarted`（再試行できる）で答える。知っていたページや uid に黙って別のものを当てないため、見つけた呼び出しは成功させない。接続は原子的なポインタにした（フレームの確認・Fetch の見張り・録画のタイマーが m.mu の外で読む）。利用者の判断で、この版に入れた。2 回目の検証で、次も合わせて直した。
+  - つなぎ直しが一度失敗すると、次の呼び出しが `browser_restarted` を言わずに新しい Chrome で進んだ。古いものを捨てたときに「報告待ち」を立て、`browser_restarted` を答えるまで下ろさない。
+  - 接続が無い間（つなぎ直しの失敗の後など）、裏の処理が nil の接続を呼んで panic しえた。接続が無いときは、どの呼び出しにも `cdp.ErrClosed` を答える閉じた接続を返す。
+  - 呼び出しの最中に Chrome が落ちると「cdp: connection closed」の `internal_error` だった。`browser_closed`（再試行できる）にした。記録だけを読む `handle_dialog`・`get_console_message`・`get_network_request` も、落ちたことに気付いてつなぎ直す（まだ一度も起動していなければ起動しない）。
+  - 接続だけが切れて Chrome は生きているとき、10 秒待ってから強制終了していた（永続のプロファイルなら書きかけを失う）。まず SIGTERM を送り、Chrome が行儀よく終わるのを待ってから、猶予の後に強制終了する。
+  - attach のし直しの失敗が `browser_launch_failed` だった（起動はしていない）。`attach_failed` にした。報告の文も attach では「接続し直した」と言う。
 - `emulate` は、後ろの引数を、前の引数を適用した後で検めていた（`colorScheme: "dark"` の後の誤った `viewport` で、ページは暗いまま断られた）。`type_text` は、誤った `submitKey` を、文字を打った後で断っていた。どちらも、すべての引数を検めてから適用する。
-- `fill_form` の要素の `value` を省くと、欄を黙って空にしていた（mcptool は入れ子の必須を検めない）。断る。
+- `fill_form` の要素の `value` を省くと、欄を黙って空にしていた（mcptool は入れ子の必須を検めない）。断る。`fill_form` は、すべての uid を確かめてから入力する（後ろの古い uid で、途中まで入力されたまま断られていた）。
 - `resize_page` のスキーマは number、読むのは整数で、`1.5` を「must be a number」で断っていた。integer にした。
-- 値の誤りの多くに `details.argument` が無かった。全部に付けた。
+- 値の誤りの多くに `details.argument` が無かった。全部に付けた（`wait_for` の `text`・`selector` の組み合わせの誤りは、どちらか 1 つの名前ではなく `details.one_of` を持つ）。
 - 録画中の二度目の `screencast_start` が `invalid_arguments` だった。状態の誤りなので `screencast_active` にした。
 
 ## Consequences
