@@ -279,13 +279,19 @@ func (m *Manager) Shutdown() {
 	if client == nil {
 		return
 	}
+	asked := false
 	if br != nil && br.Launched() {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		_ = client.Call(ctx, "", "Browser.close", nil, nil)
 		cancel()
+		asked = true
 	}
 	_ = client.Close()
-	if br != nil {
+	switch {
+	case br == nil:
+	case asked:
+		br.CloseAsked()
+	default:
 		br.Close()
 	}
 }

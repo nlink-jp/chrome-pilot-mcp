@@ -281,3 +281,45 @@ func TestCloseSendsSIGTERMFirst(t *testing.T) {
 		t.Errorf("Chrome was not sent SIGTERM (mark %q)", b)
 	}
 }
+
+// After a CDP Browser.close, CloseAsked lets Chrome finish on its own: a
+// Chrome that exits within the grace is never sent SIGTERM on top of the
+// shutdown it is doing.
+func TestCloseAskedWaitsBeforeSIGTERM(t *testing.T) {
+	dir := t.TempDir()
+	exe, mark := filepath.Join(dir, "fake-chrome"), filepath.Join(dir, "term")
+	script := "#!/bin/sh\ntrap 'echo term > " + mark + "; exit 0' TERM\n" +
+		"echo 'DevTools listening on ws://127.0.0.1:9/devtools/browser/x' >&2\nsleep 0.4\n"
+	if err := os.WriteFile(exe, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	br, err := Launch(context.Background(), Options{ExecutablePath: exe})
+	if err != nil {
+		t.Fatal(err)
+	}
+	br.CloseAsked()
+	if b, err := os.ReadFile(mark); err == nil {
+		t.Errorf("a Chrome closing on its own was sent SIGTERM (mark %q)", b)
+	}
+}
+
+// One that does not finish within the grace gets SIGTERM, then the kill.
+func TestCloseAskedSignalsAChromeThatDoesNotFinish(t *testing.T) {
+	defer func(c, g time.Duration) { closeGrace, termGrace = c, g }(closeGrace, termGrace)
+	closeGrace, termGrace = 200*time.Millisecond, 2*time.Second
+	dir := t.TempDir()
+	exe, mark := filepath.Join(dir, "fake-chrome"), filepath.Join(dir, "term")
+	script := "#!/bin/sh\ntrap 'echo term > " + mark + "; exit 0' TERM\n" +
+		"echo 'DevTools listening on ws://127.0.0.1:9/devtools/browser/x' >&2\nwhile :; do sleep 0.05; done\n"
+	if err := os.WriteFile(exe, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	br, err := Launch(context.Background(), Options{ExecutablePath: exe})
+	if err != nil {
+		t.Fatal(err)
+	}
+	br.CloseAsked()
+	if b, _ := os.ReadFile(mark); string(b) != "term\n" {
+		t.Errorf("a Chrome that did not finish was not sent SIGTERM (mark %q)", b)
+	}
+}

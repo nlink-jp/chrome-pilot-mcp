@@ -361,27 +361,56 @@ func isLoopbackHost(host string) bool {
 // it is killed. Chrome writes profile data (localStorage, cookies) during
 // shutdown, so killing it immediately after the CDP Browser.close silently
 // loses the state a persistent profile exists to keep.
-const closeGrace = 10 * time.Second
+var closeGrace = 10 * time.Second
 
-// Close terminates a launched Chrome (the caller should try Browser.close
-// over CDP first for a graceful exit) and removes a temp profile. For
-// attached browsers it does nothing.
-func (b *Browser) Close() {
+// termGrace is how long a Chrome that did not finish a CDP close gets after
+// SIGTERM before it is killed.
+var termGrace = 3 * time.Second
+
+// Close ends a launched Chrome that could not be asked to close over CDP (the
+// connection is gone): SIGTERM, closeGrace, then the kill. It removes a
+// temp profile. For attached browsers it does nothing. After a CDP
+// Browser.close, use CloseAsked.
+func (b *Browser) Close() { b.close(true) }
+
+// CloseAsked ends a launched Chrome that was just sent Browser.close over
+// CDP: it is given closeGrace to finish that shutdown on its own (a
+// persistent profile is written then), and only then SIGTERM and termGrace
+// before the kill — a signal on top of the shutdown it is already doing
+// could cut the profile's flush short.
+func (b *Browser) CloseAsked() { b.close(false) }
+
+func (b *Browser) close(termFirst bool) {
 	if b.cmd != nil && b.cmd.Process != nil {
 		exited := make(chan struct{})
 		go func() {
 			_ = b.cmd.Wait()
 			close(exited)
 		}()
-		// SIGTERM lets Chrome shut down cleanly (and write a persistent
-		// profile) when it was not asked to close over CDP — the connection
-		// may be the thing that is gone. One that already exited ignores it.
-		_ = b.cmd.Process.Signal(syscall.SIGTERM)
-		select {
-		case <-exited:
-		case <-time.After(closeGrace):
-			_ = b.cmd.Process.Kill()
-			<-exited
+		wait := func(d time.Duration) bool {
+			select {
+			case <-exited:
+				return true
+			case <-time.After(d):
+				return false
+			}
+		}
+		if termFirst {
+			// SIGTERM lets Chrome shut down cleanly (and write a persistent
+			// profile) when it could not be asked over CDP — the connection
+			// may be the thing that is gone. One that already exited ignores
+			// it.
+			_ = b.cmd.Process.Signal(syscall.SIGTERM)
+			if !wait(closeGrace) {
+				_ = b.cmd.Process.Kill()
+				<-exited
+			}
+		} else if !wait(closeGrace) {
+			_ = b.cmd.Process.Signal(syscall.SIGTERM)
+			if !wait(termGrace) {
+				_ = b.cmd.Process.Kill()
+				<-exited
+			}
 		}
 	}
 	if b.tempProfile && strings.Contains(b.userDataDir, "chrome-pilot-mcp-profile-") {
