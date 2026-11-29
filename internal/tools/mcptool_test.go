@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -331,5 +332,35 @@ func TestFillFormChecksEveryUIDFirst(t *testing.T) {
 	}
 	if n := f.callCount("Runtime.callFunctionOn") - before; n != 0 {
 		t.Errorf("%d fills ran before the stale uid was found", n)
+	}
+}
+
+// The console messages and network requests of a Chrome that went away stay
+// readable by id after the relaunch: they are the clue to why it went.
+func TestTheCrashedChromesRecordsStayReadable(t *testing.T) {
+	var f *fakeChrome
+	m := newManagerWithConnect(Config{}, func(ctx context.Context) (*cdp.Client, *browser.Browser, error) {
+		f = newFakeChrome(t, "https://example.com/")
+		return cdp.New(f), nil, nil
+	})
+	t.Cleanup(m.Shutdown)
+	if _, err := callTool(t, m.listPages, `{}`); err != nil {
+		t.Fatal(err)
+	}
+	m.col.mu.Lock()
+	m.col.consoleSeq++
+	m.col.consoleMsgs = append(m.col.consoleMsgs, &consoleMsg{ID: m.col.consoleSeq, Type: "error", Text: "out of memory"})
+	id := m.col.consoleSeq
+	m.col.mu.Unlock()
+	_ = f.Close()
+	for i := 0; i < 50 && !m.conn().Closed(); i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if _, err := callTool(t, m.getConsoleMessage, fmt.Sprintf(`{"msgid":%d}`, id)); !isCode(err, toolerr.CodeBrowserRestarted) {
+		t.Fatalf("first read after the crash: %v", err)
+	}
+	out, err := callTool(t, m.getConsoleMessage, fmt.Sprintf(`{"msgid":%d}`, id))
+	if err != nil || !strings.Contains(fmt.Sprint(out), "out of memory") {
+		t.Errorf("the crashed Chrome's message: %v, %v", out, err)
 	}
 }

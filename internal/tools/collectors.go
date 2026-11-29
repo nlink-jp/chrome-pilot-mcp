@@ -110,9 +110,13 @@ func (c *collectors) init() {
 	c.screencasts = make(map[string]*screencastState)
 }
 
-// reset forgets what was collected from a Chrome that went away. A recording
-// is dropped: its frames came from pages that no longer exist. The message
-// and request ids keep counting, so an id never names two records.
+// reset forgets the live state of a Chrome that went away. A recording is
+// dropped: its frames came from pages that no longer exist; open dialogs
+// went with their pages. The console messages and network requests are kept
+// — they are often the clue to why it went away — and stay readable by id
+// (get_console_message, get_network_request); the ids keep counting, so an
+// id never names two records. Only the index from Chrome's own request ids
+// goes, since the new Chrome reuses them.
 func (c *collectors) reset() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -124,8 +128,9 @@ func (c *collectors) reset() {
 			_ = sc.root.Close()
 		}
 	}
-	c.consoleMsgs, c.netReqs = nil, nil
-	c.init()
+	c.dialogs = make(map[string]*dialogState)
+	c.netByID = make(map[string]*netRequest)
+	c.screencasts = make(map[string]*screencastState)
 }
 
 // remoteObjectPreview renders a Runtime.RemoteObject into a short string.
