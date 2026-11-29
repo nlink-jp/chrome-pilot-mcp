@@ -19,7 +19,7 @@ import (
 // file-writing tool calls to turn a `work_dir` argument into a validated
 // directory, denied list and all. The resolver's own denial mechanics are
 // covered a layer below, in nlink-jp/mcptool's workdir. A test that built its own
-// Resolver{Denied: ...} would prove the mechanism and keep passing with the
+// resolver would prove the mechanism and keep passing with the
 // wiring deleted, which is the defect this file exists to catch.
 
 // wantDenied asserts that dir is refused with work_dir_denied. It reports an
