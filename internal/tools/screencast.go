@@ -131,7 +131,7 @@ func (m *Manager) screencastStart(ctx context.Context, args screencastStartArgs)
 	if sc := m.col.screencasts[p.sessionID]; sc != nil && (sc.active || sc.stopping) {
 		m.col.mu.Unlock()
 		_ = root.Close()
-		return nil, mcptool.NewError(toolerr.CodeInvalidArguments, "a screencast is already recording on this page; call screencast_stop first")
+		return nil, mcptool.NewError(toolerr.CodeScreencastActive, "a screencast is already recording on this page; call screencast_stop first")
 	}
 	maxFrames := args.MaxFrames
 	if maxFrames <= 0 {

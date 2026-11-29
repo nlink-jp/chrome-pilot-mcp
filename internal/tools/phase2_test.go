@@ -642,8 +642,8 @@ func TestScreencastGIF(t *testing.T) {
 	}
 
 	// Double start refused.
-	if _, err := callTool(t, m.screencastStart, `{"work_dir":`+quote(ws)+`}`); err == nil {
-		t.Errorf("second screencast_start should fail")
+	if _, err := callTool(t, m.screencastStart, `{"work_dir":`+quote(ws)+`}`); !isCode(err, toolerr.CodeScreencastActive) {
+		t.Errorf("second screencast_start: %v, want %s", err, toolerr.CodeScreencastActive)
 	}
 
 	frame1 := encodeTestJPEG(t, 20, 10, color.RGBA{255, 0, 0, 255})
@@ -1035,4 +1035,10 @@ func TestAStartWhileTheStopIsSentIsRefused(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the stop was never sent")
 	}
+}
+
+// isCode reports whether err is a tool error with the given code.
+func isCode(err error, code string) bool {
+	var te *mcptool.Error
+	return errors.As(err, &te) && te.Code == code
 }
