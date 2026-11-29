@@ -343,8 +343,8 @@ func (m *Manager) fill(ctx context.Context, args fillArgs) (any, error) {
 
 type fillFormArgs struct {
 	Elements []struct {
-		UID   string `json:"uid"`
-		Value string `json:"value"`
+		UID   string  `json:"uid"`
+		Value *string `json:"value"` // "" is a value (it clears the field); left out is not
 	} `json:"elements"`
 	IncludeSnapshot bool `json:"includeSnapshot"`
 }
@@ -357,13 +357,16 @@ func (m *Manager) fillForm(ctx context.Context, args fillFormArgs) (any, error) 
 		if strings.TrimSpace(e.UID) == "" {
 			return nil, mcptool.Errorf(toolerr.CodeInvalidArguments, "elements[%d].uid is required", i).With("argument", "elements")
 		}
+		if e.Value == nil {
+			return nil, mcptool.Errorf(toolerr.CodeInvalidArguments, "elements[%d].value is required (\"\" clears the field)", i).With("argument", "elements")
+		}
 	}
 	p, err := m.selectedPage(ctx)
 	if err != nil {
 		return nil, err
 	}
 	for _, e := range args.Elements {
-		if err := m.fillElement(ctx, e.UID, e.Value); err != nil {
+		if err := m.fillElement(ctx, e.UID, *e.Value); err != nil {
 			return nil, err
 		}
 	}
@@ -378,6 +381,12 @@ type typeTextArgs struct {
 func (m *Manager) typeText(ctx context.Context, args typeTextArgs) (any, error) {
 	if args.Text == nil {
 		return nil, missing("text")
+	}
+	// A bad submitKey is refused before anything is typed.
+	if args.SubmitKey != "" {
+		if _, _, err := parseKeyCombo(args.SubmitKey); err != nil {
+			return nil, named(err, "submitKey")
+		}
 	}
 	p, err := m.selectedPage(ctx)
 	if err != nil {
@@ -406,6 +415,9 @@ type pressKeyArgs struct {
 func (m *Manager) pressKey(ctx context.Context, args pressKeyArgs) (any, error) {
 	if err := blank("key", args.Key); err != nil {
 		return nil, err
+	}
+	if _, _, err := parseKeyCombo(args.Key); err != nil {
+		return nil, named(err, "key")
 	}
 	p, err := m.selectedPage(ctx)
 	if err != nil {
@@ -472,7 +484,7 @@ type handleDialogArgs struct {
 
 func (m *Manager) handleDialog(ctx context.Context, args handleDialogArgs) (any, error) {
 	if args.Action != "accept" && args.Action != "dismiss" {
-		return nil, mcptool.Errorf(toolerr.CodeInvalidArguments, "action must be accept or dismiss, got %q", args.Action)
+		return nil, mcptool.Errorf(toolerr.CodeInvalidArguments, "action must be accept or dismiss, got %q", args.Action).With("argument", "action")
 	}
 	// Do not use selectedPage here: it refreshes via CDP calls that can be
 	// blocked while a dialog is open on some targets. Use the cached session.

@@ -108,7 +108,7 @@ func (m *Manager) takeScreenshot(ctx context.Context, args takeScreenshotArgs) (
 		format = "png"
 	case "png", "jpeg":
 	default:
-		return nil, mcptool.Errorf(toolerr.CodeInvalidArguments, "format must be png or jpeg, got %q", format)
+		return nil, mcptool.Errorf(toolerr.CodeInvalidArguments, "format must be png or jpeg, got %q", format).With("argument", "format")
 	}
 
 	p, err := m.selectedPage(ctx)

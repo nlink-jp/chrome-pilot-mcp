@@ -75,6 +75,57 @@ type emulateArgs struct {
 }
 
 func (m *Manager) emulate(ctx context.Context, args emulateArgs) (any, error) {
+	// Every argument is checked before anything is applied: a bad value
+	// late in the list used to be refused after the earlier ones had
+	// already changed the page.
+	scheme := ""
+	switch args.ColorScheme {
+	case "", "auto":
+		// empty feature value resets the override
+	case "dark", "light":
+		scheme = args.ColorScheme
+	default:
+		return nil, mcptool.Errorf(toolerr.CodeInvalidArguments, "colorScheme must be dark, light, or auto, got %q", args.ColorScheme).With("argument", "colorScheme")
+	}
+	rate := args.CPUThrottlingRate
+	if rate <= 0 {
+		rate = 1
+	}
+	presetName := args.NetworkConditions
+	if presetName == "" {
+		presetName = "disabled"
+	}
+	preset, ok := networkPresets[presetName]
+	if !ok {
+		return nil, mcptool.Errorf(toolerr.CodeInvalidArguments, "unknown networkConditions %q", args.NetworkConditions).With("argument", "networkConditions")
+	}
+	geoParams := map[string]any{}
+	if args.Geolocation != "" {
+		lat, lng, err := parseGeolocation(args.Geolocation)
+		if err != nil {
+			return nil, err
+		}
+		geoParams = map[string]any{"latitude": lat, "longitude": lng, "accuracy": 1}
+	}
+	var vp map[string]any
+	var touch bool
+	if args.Viewport != "" {
+		var err error
+		if vp, touch, err = parseEmulatedViewport(args.Viewport); err != nil {
+			return nil, err
+		}
+	}
+	var headers map[string]string
+	if args.ExtraHTTPHeaders != nil {
+		headers = map[string]string{}
+		if *args.ExtraHTTPHeaders != "" {
+			if err := json.Unmarshal([]byte(*args.ExtraHTTPHeaders), &headers); err != nil {
+				return nil, mcptool.Errorf(toolerr.CodeInvalidArguments,
+					`extraHttpHeaders must be a JSON object string such as {"X-Custom":"value"}: %v`, err).With("argument", "extraHttpHeaders")
+			}
+		}
+	}
+
 	p, err := m.selectedPage(ctx)
 	if err != nil {
 		return nil, err
@@ -84,61 +135,31 @@ func (m *Manager) emulate(ctx context.Context, args emulateArgs) (any, error) {
 	sess := p.sessionID
 	applied := map[string]any{}
 
-	// Color scheme.
-	scheme := ""
-	switch args.ColorScheme {
-	case "", "auto":
-		// empty feature value resets the override
-	case "dark", "light":
-		scheme = args.ColorScheme
-	default:
-		return nil, mcptool.Errorf(toolerr.CodeInvalidArguments, "colorScheme must be dark, light, or auto, got %q", args.ColorScheme)
-	}
-	err = m.conn().Call(callCtx, sess, "Emulation.setEmulatedMedia", map[string]any{
+	if err := m.conn().Call(callCtx, sess, "Emulation.setEmulatedMedia", map[string]any{
 		"features": []map[string]any{{"name": "prefers-color-scheme", "value": scheme}},
-	}, nil)
-	if err != nil {
+	}, nil); err != nil {
 		return nil, err
 	}
 	applied["colorScheme"] = orDefault(scheme, "auto")
 
 	// CPU throttling (rate 1 = off).
-	rate := args.CPUThrottlingRate
-	if rate <= 0 {
-		rate = 1
-	}
 	if err := m.conn().Call(callCtx, sess, "Emulation.setCPUThrottlingRate", map[string]any{"rate": rate}, nil); err != nil {
 		return nil, err
 	}
 	applied["cpuThrottlingRate"] = rate
 
-	// Network conditions.
-	presetName := args.NetworkConditions
-	if presetName == "" {
-		presetName = "disabled"
-	}
-	preset, ok := networkPresets[presetName]
-	if !ok {
-		return nil, mcptool.Errorf(toolerr.CodeInvalidArguments, "unknown networkConditions %q", args.NetworkConditions)
-	}
 	if err := m.conn().Call(callCtx, sess, "Network.emulateNetworkConditions", preset, nil); err != nil {
 		return nil, err
 	}
 	applied["networkConditions"] = presetName
 
 	// Geolocation ({} clears the override).
-	geoParams := map[string]any{}
-	applied["geolocation"] = "cleared"
-	if args.Geolocation != "" {
-		lat, lng, err := parseGeolocation(args.Geolocation)
-		if err != nil {
-			return nil, err
-		}
-		geoParams = map[string]any{"latitude": lat, "longitude": lng, "accuracy": 1}
-		applied["geolocation"] = args.Geolocation
-	}
 	if err := m.conn().Call(callCtx, sess, "Emulation.setGeolocationOverride", geoParams, nil); err != nil {
 		return nil, err
+	}
+	applied["geolocation"] = "cleared"
+	if args.Geolocation != "" {
+		applied["geolocation"] = args.Geolocation
 	}
 
 	// User agent: an empty value (omitted or "") clears the override, the
@@ -153,16 +174,12 @@ func (m *Manager) emulate(ctx context.Context, args emulateArgs) (any, error) {
 	}
 
 	// Viewport ("WxHxDPR[,mobile][,touch][,landscape]"; omitted clears).
-	if args.Viewport == "" {
+	if vp == nil {
 		if err := m.conn().Call(callCtx, sess, "Emulation.clearDeviceMetricsOverride", nil, nil); err != nil {
 			return nil, err
 		}
 		applied["viewport"] = "cleared"
 	} else {
-		vp, touch, err := parseEmulatedViewport(args.Viewport)
-		if err != nil {
-			return nil, err
-		}
 		if err := m.conn().Call(callCtx, sess, "Emulation.setDeviceMetricsOverride", vp, nil); err != nil {
 			return nil, err
 		}
@@ -175,14 +192,7 @@ func (m *Manager) emulate(ctx context.Context, args emulateArgs) (any, error) {
 	// Extra HTTP headers: the one dimension an omitted parameter leaves
 	// alone, so say so explicitly rather than staying silent about it.
 	applied["extraHttpHeaders"] = "unchanged"
-	if args.ExtraHTTPHeaders != nil {
-		headers := map[string]string{}
-		if *args.ExtraHTTPHeaders != "" {
-			if err := json.Unmarshal([]byte(*args.ExtraHTTPHeaders), &headers); err != nil {
-				return nil, mcptool.Errorf(toolerr.CodeInvalidArguments,
-					`extraHttpHeaders must be a JSON object string such as {"X-Custom":"value"}: %v`, err)
-			}
-		}
+	if headers != nil {
 		applied["extraHttpHeaders"] = fmt.Sprintf("%d header(s)", len(headers))
 		if err := m.conn().Call(callCtx, sess, "Network.setExtraHTTPHeaders", map[string]any{"headers": headers}, nil); err != nil {
 			return nil, err
@@ -202,12 +212,12 @@ func orDefault(s, def string) string {
 func parseGeolocation(s string) (float64, float64, error) {
 	latS, lngS, ok := strings.Cut(s, ",")
 	if !ok {
-		return 0, 0, mcptool.Errorf(toolerr.CodeInvalidArguments, "geolocation must be <latitude>,<longitude>, got %q", s)
+		return 0, 0, mcptool.Errorf(toolerr.CodeInvalidArguments, "geolocation must be <latitude>,<longitude>, got %q", s).With("argument", "geolocation")
 	}
 	lat, err1 := strconv.ParseFloat(strings.TrimSpace(latS), 64)
 	lng, err2 := strconv.ParseFloat(strings.TrimSpace(lngS), 64)
 	if err1 != nil || err2 != nil || lat < -90 || lat > 90 || lng < -180 || lng > 180 {
-		return 0, 0, mcptool.Errorf(toolerr.CodeInvalidArguments, "geolocation out of range: %q", s)
+		return 0, 0, mcptool.Errorf(toolerr.CodeInvalidArguments, "geolocation out of range: %q", s).With("argument", "geolocation")
 	}
 	return lat, lng, nil
 }
@@ -217,7 +227,7 @@ func parseEmulatedViewport(s string) (map[string]any, bool, error) {
 	parts := strings.Split(s, ",")
 	dims := strings.Split(parts[0], "x")
 	if len(dims) < 2 || len(dims) > 3 {
-		return nil, false, mcptool.Errorf(toolerr.CodeInvalidArguments, "viewport must be WxH[xDPR][,mobile][,touch][,landscape], got %q", s)
+		return nil, false, mcptool.Errorf(toolerr.CodeInvalidArguments, "viewport must be WxH[xDPR][,mobile][,touch][,landscape], got %q", s).With("argument", "viewport")
 	}
 	w, err1 := strconv.Atoi(dims[0])
 	h, err2 := strconv.Atoi(dims[1])
@@ -227,7 +237,7 @@ func parseEmulatedViewport(s string) (map[string]any, bool, error) {
 		dpr, err3 = strconv.ParseFloat(dims[2], 64)
 	}
 	if err1 != nil || err2 != nil || err3 != nil || w <= 0 || h <= 0 || dpr <= 0 {
-		return nil, false, mcptool.Errorf(toolerr.CodeInvalidArguments, "bad viewport dimensions in %q", s)
+		return nil, false, mcptool.Errorf(toolerr.CodeInvalidArguments, "bad viewport dimensions in %q", s).With("argument", "viewport")
 	}
 	mobile, touch, landscape := false, false, false
 	for _, flag := range parts[1:] {
@@ -240,7 +250,7 @@ func parseEmulatedViewport(s string) (map[string]any, bool, error) {
 			landscape = true
 		case "":
 		default:
-			return nil, false, mcptool.Errorf(toolerr.CodeInvalidArguments, "unknown viewport flag %q in %q", flag, s)
+			return nil, false, mcptool.Errorf(toolerr.CodeInvalidArguments, "unknown viewport flag %q in %q", flag, s).With("argument", "viewport")
 		}
 	}
 	vp := map[string]any{

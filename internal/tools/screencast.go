@@ -99,7 +99,7 @@ type screencastStartArgs struct {
 func (m *Manager) screencastStart(ctx context.Context, args screencastStartArgs) (any, error) {
 	if args.FilePath != "" && !strings.HasSuffix(args.FilePath, ".gif") {
 		return nil, mcptool.Errorf(toolerr.CodeInvalidArguments,
-			"filePath must end in .gif (this implementation records animated GIF, not webm/mp4): %q", args.FilePath)
+			"filePath must end in .gif (this implementation records animated GIF, not webm/mp4): %q", args.FilePath).With("argument", "filePath")
 	}
 	// Validated here rather than at stop: the call that supplies a bad
 	// argument is the one that must be told, and a recording that only

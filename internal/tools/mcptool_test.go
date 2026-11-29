@@ -2,18 +2,18 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"strings"
+	"testing"
 	"time"
 
-	"encoding/json"
+	"github.com/nlink-jp/mcptool"
+	"github.com/nlink-jp/mcptool/tooltest"
+
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/browser"
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/cdp"
 	"github.com/nlink-jp/chrome-pilot-mcp/internal/toolerr"
-	"github.com/nlink-jp/mcptool"
-	"strings"
-	"testing"
-
-	"github.com/nlink-jp/mcptool/tooltest"
 )
 
 // Every tool refuses an argument it does not declare, by name, before it
@@ -90,6 +90,20 @@ func TestRefusalsAreAnsweredWhole(t *testing.T) {
 		{"resize_page", `{"width":0,"height":600}`, `{"code":"invalid_arguments","message":"width must be a positive integer","details":{"argument":"width"}}`},
 		{"upload_file", `{"uid":"1_1","filePath":" ","work_dir":"/tmp"}`, `{"code":"invalid_arguments","message":"filePath is required","details":{"argument":"filePath"}}`},
 		{"get_console_message", `{"msgid":"1"}`, `{"code":"invalid_arguments","message":"argument \"msgid\" must be an integer","details":{"argument":"msgid"}}`},
+		{"drag", `{"from_uid":"","to_uid":"1_2"}`, `{"code":"invalid_arguments","message":"from_uid is required","details":{"argument":"from_uid"}}`},
+		{"upload_file", `{"uid":" ","filePath":"f","work_dir":"/tmp"}`, `{"code":"invalid_arguments","message":"uid is required","details":{"argument":"uid"}}`},
+		{"resize_page", `{"width":800,"height":-1}`, `{"code":"invalid_arguments","message":"height must be a positive integer","details":{"argument":"height"}}`},
+		{"resize_page", `{"width":1.5,"height":600}`, `{"code":"invalid_arguments","message":"argument \"width\" must be an integer","details":{"argument":"width"}}`},
+		{"fill_form", `{"elements":[{"uid":"1_1"}]}`, `{"code":"invalid_arguments","message":"elements[0].value is required (\"\" clears the field)","details":{"argument":"elements"}}`},
+		{"handle_dialog", `{"action":"close"}`, `{"code":"invalid_arguments","message":"action must be accept or dismiss, got \"close\"","details":{"argument":"action"}}`},
+		{"press_key", `{"key":"Hyper+A"}`, `{"code":"invalid_arguments","message":"unknown modifier \"Hyper\" in \"Hyper+A\"","details":{"argument":"key"}}`},
+		{"type_text", `{"text":"x","submitKey":"Nope"}`, `{"code":"invalid_arguments","message":"unknown key \"Nope\" in \"Nope\"","details":{"argument":"submitKey"}}`},
+		{"emulate", `{"colorScheme":"dark","viewport":"bad"}`, `{"code":"invalid_arguments","message":"viewport must be WxH[xDPR][,mobile][,touch][,landscape], got \"bad\"","details":{"argument":"viewport"}}`},
+		{"emulate", `{"geolocation":"91,0"}`, `{"code":"invalid_arguments","message":"geolocation out of range: \"91,0\"","details":{"argument":"geolocation"}}`},
+		{"emulate", `{"extraHttpHeaders":"[1]"}`, `{"code":"invalid_arguments","message":"extraHttpHeaders must be a JSON object string such as {\"X-Custom\":\"value\"}: json: cannot unmarshal array into Go value of type map[string]string","details":{"argument":"extraHttpHeaders"}}`},
+		{"emulate", `{"networkConditions":"5G"}`, `{"code":"invalid_arguments","message":"unknown networkConditions \"5G\"","details":{"argument":"networkConditions"}}`},
+		{"wait_for", `{"selector":".x","state":"gone"}`, `{"code":"invalid_arguments","message":"state must be visible, hidden, present, or absent (got \"gone\")","details":{"argument":"state"}}`},
+		{"screencast_start", `{"filePath":"x.mp4","work_dir":"/tmp"}`, `{"code":"invalid_arguments","message":"filePath must end in .gif (this implementation records animated GIF, not webm/mp4): \"x.mp4\"","details":{"argument":"filePath"}}`},
 	} {
 		r := tooltest.Call(t, cl, tc.tool, tc.args)
 		var b struct{ Text string }

@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"errors"
 	"strings"
 
 	"github.com/nlink-jp/mcptool"
@@ -25,4 +26,16 @@ func blank(name, value string) error {
 // refuses it first; this is for a direct caller of the handler.
 func missing(name string) error {
 	return mcptool.Errorf(toolerr.CodeMissingArgument, "missing required argument %q", name).With("argument", name)
+}
+
+// named puts the argument's name on an invalid_arguments error that a shared
+// parser returned without one.
+func named(err error, name string) error {
+	var e *mcptool.Error
+	if errors.As(err, &e) && e.Code == toolerr.CodeInvalidArguments {
+		if _, ok := e.Details["argument"]; !ok {
+			return e.With("argument", name)
+		}
+	}
+	return err
 }

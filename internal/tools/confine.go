@@ -111,7 +111,7 @@ func inputUnder(wsRoot, filePath string, r workdir.Resolver) (string, error) {
 	}
 	real, err := filepath.EvalSymlinks(raw)
 	if err != nil {
-		return "", mcptool.Errorf(toolerr.CodeInvalidArguments, "filePath: %v", err)
+		return "", mcptool.Errorf(toolerr.CodeInvalidArguments, "filePath: %v", err).With("argument", "filePath")
 	}
 	if reason, why := r.OutboundPath(raw, real); why != "" {
 		return "", mcptool.Errorf(toolerr.CodePathNotAllowed, "filePath %q is refused: %s", filePath, why).
@@ -122,10 +122,10 @@ func inputUnder(wsRoot, filePath string, r workdir.Resolver) (string, error) {
 	}
 	fi, err := os.Stat(real)
 	if err != nil {
-		return "", mcptool.Errorf(toolerr.CodeInvalidArguments, "filePath: %v", err)
+		return "", mcptool.Errorf(toolerr.CodeInvalidArguments, "filePath: %v", err).With("argument", "filePath")
 	}
 	if !fi.Mode().IsRegular() {
-		return "", mcptool.Errorf(toolerr.CodeInvalidArguments, "filePath %q is not a regular file", filePath)
+		return "", mcptool.Errorf(toolerr.CodeInvalidArguments, "filePath %q is not a regular file", filePath).With("argument", "filePath")
 	}
 	return real, nil
 }

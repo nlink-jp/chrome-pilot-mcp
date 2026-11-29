@@ -84,7 +84,7 @@ func (m *Manager) getNetworkRequest(ctx context.Context, args getNetworkRequestA
 	}
 	m.col.mu.Unlock()
 	if req == nil {
-		return nil, mcptool.Errorf(toolerr.CodeInvalidArguments, "no network request with reqid %d (it may have been evicted)", *args.ReqID)
+		return nil, mcptool.Errorf(toolerr.CodeInvalidArguments, "no network request with reqid %d (it may have been evicted)", *args.ReqID).With("argument", "reqid")
 	}
 	// Read by id, not through selectedPage, so the local-file rule is
 	// applied here (ADR-0008): not from a page showing an ungranted local

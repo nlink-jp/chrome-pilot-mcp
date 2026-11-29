@@ -99,7 +99,7 @@ func (m *Manager) getConsoleMessage(ctx context.Context, args getConsoleMessageA
 			return out, nil
 		}
 	}
-	return nil, mcptool.Errorf(toolerr.CodeInvalidArguments, "no console message with msgid %d (it may have been evicted)", *args.MsgID)
+	return nil, mcptool.Errorf(toolerr.CodeInvalidArguments, "no console message with msgid %d (it may have been evicted)", *args.MsgID).With("argument", "msgid")
 }
 
 // paginate applies upstream-style pageSize/pageIdx slicing.

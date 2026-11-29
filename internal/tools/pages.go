@@ -365,7 +365,7 @@ func waitExpression(text, selector, state string) (expr, describe string, err er
 	tmpl, ok := waitStates[state]
 	if !ok {
 		return "", "", mcptool.Errorf(toolerr.CodeInvalidArguments,
-			"state must be visible, hidden, present, or absent (got %q)", state)
+			"state must be visible, hidden, present, or absent (got %q)", state).With("argument", "state")
 	}
 	selJSON, _ := json.Marshal(selector)
 	return strings.ReplaceAll(tmpl, "SEL", string(selJSON)), state, nil

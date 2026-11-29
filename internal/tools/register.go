@@ -353,8 +353,8 @@ func registerObservabilityTools(ms *mcptool.Server, m *Manager) error {
 		Name:        "resize_page",
 		Description: "Resizes the selected page's viewport.",
 		InputSchema: schema(`{"type":"object","properties":{
-			"width":{"type":"number","description":"Page width."},
-			"height":{"type":"number","description":"Page height."}
+			"width":{"type":"integer","description":"Page width in CSS pixels."},
+			"height":{"type":"integer","description":"Page height in CSS pixels."}
 		},"required":["width","height"]}`),
 	}), wrap(m.resizePage)); err != nil {
 		return err
