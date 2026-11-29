@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -50,7 +52,7 @@ func TestTheProbesAndTheSchemaContract(t *testing.T) {
 	f := newFakeChrome(t, "about:blank")
 	build := testServer(newTestManager(t, Config{}, f))
 	tooltest.ProbeMatrix(t, build)
-	tooltest.SchemaContract(t, build(t), tooltest.Contract{})
+	tooltest.SchemaContract(t, build(t), tooltest.Contract{PathTools: []string{"take_screenshot", "screencast_start", "upload_file"}})
 }
 
 // A tool's result goes out on one line with < > & as written (ADR-0010).
@@ -195,5 +197,32 @@ func TestAChromeThatWentAwayIsReplaced(t *testing.T) {
 	}
 	if pages := out.(map[string]any)["pages"].([]pageEntry); len(pages) != 1 {
 		t.Errorf("pages %v", pages)
+	}
+}
+
+// The tools that take work_dir get it from _meta when the argument is left
+// out (migration policy §2.4): a local page and a recording work with the
+// directory named only in _meta (take_screenshot is above; upload_file goes
+// through the same Manager.workDir).
+func TestEveryWorkDirToolTakesItFromMeta(t *testing.T) {
+	f := newFakeChrome(t, "about:blank")
+	cl := tooltest.Open(t, testServer(newTestManager(t, Config{}, f)))
+	dir := resolvedTempDir(t)
+	if err := os.WriteFile(filepath.Join(dir, "p.html"), []byte("<p>x</p>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	meta := map[string]any{"jp.nlink/work_dir": dir}
+	for _, c := range []struct{ tool, args string }{
+		{"navigate_page", `{"url":` + quote("file://"+filepath.Join(dir, "p.html")) + `}`},
+		{"screencast_start", `{}`},
+	} {
+		r, err := cl.CallTool(ctxT(t), c.tool, json.RawMessage(c.args), meta)
+		if err != nil || r.IsError {
+			var b struct{ Text string }
+			if r != nil && len(r.Content) > 0 {
+				_ = json.Unmarshal(r.Content[0], &b)
+			}
+			t.Errorf("%s with work_dir only in _meta: %v %s", c.tool, err, b.Text)
+		}
 	}
 }

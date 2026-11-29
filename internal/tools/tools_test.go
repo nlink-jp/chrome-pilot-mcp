@@ -271,9 +271,11 @@ func ctxT(t *testing.T) context.Context {
 	return ctx
 }
 
-// callTool runs a handler the way the server does: args are decoded into
-// its argument struct (unknown names refused, as mcptool refuses them), and
-// the call goes through wrap so error mapping is exercised too. A handler
+// callTool runs a handler with its arguments decoded into its struct: a
+// top-level name must be spelt exactly as declared and an unknown one fails
+// the test, as mcptool refuses them when served; lower-layer errors are
+// mapped by mapErr, as wrap does. It does not apply mcptool's required and
+// null rules (TestRefusalsAreAnsweredWhole covers those, served). A handler
 // that takes no arguments is called through wrap0.
 func callTool(t *testing.T, f any, args string) (any, error) {
 	t.Helper()
@@ -286,6 +288,24 @@ func callTool(t *testing.T, f any, args string) (any, error) {
 		t.Fatalf("callTool: %T is not a tool handler", f)
 	}
 	p := reflect.New(v.Type().In(1))
+	// encoding/json matches names regardless of case; mcptool does not, so
+	// a test must spell every top-level name exactly as declared.
+	var names map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(args), &names); err != nil {
+		t.Fatalf("callTool: args %s: %v", args, err)
+	}
+	st := v.Type().In(1)
+	for name := range names {
+		declared := false
+		for i := 0; i < st.NumField(); i++ {
+			if tag, _, _ := strings.Cut(st.Field(i).Tag.Get("json"), ","); tag == name {
+				declared = true
+			}
+		}
+		if !declared {
+			t.Fatalf("callTool: %q is not a declared argument name (names match exactly when served)", name)
+		}
+	}
 	dec := json.NewDecoder(strings.NewReader(args))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(p.Interface()); err != nil {
