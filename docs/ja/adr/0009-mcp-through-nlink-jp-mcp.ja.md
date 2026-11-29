@@ -75,7 +75,7 @@ ADR-0001 にある。Claude Code 2.1.311・gem-agent・lagent は、どれも両
 ## Consequences
 
 - 新方式専用のクライアントからもつながる。旧方式のクライアントには、これまでどおり答える。
-- 試験はモジュールの `client` で動かす（`internal/mcpserver`・`cmd`）。探りのクライアント 3 種の組み合わせと、信号の
+- 試験はモジュールの `client` で動かす（`internal/mcpserver`・`cmd`。ADR-0010 からは mcptool の `tooltest`）。探りのクライアント 3 種の組み合わせと、信号の
   試験を足した。単体試験は、これまでどおり Chrome に触れない。`--headless` での手での通しの確かめは、AGENTS.md の
   とおりに残る。
 

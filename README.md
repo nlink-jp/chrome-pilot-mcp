@@ -191,7 +191,10 @@ Flags:
 | `--config <path>` | Config file to read (see below) |
 
 Chrome is launched lazily on the first tool call, with the debugging port
-bound to `127.0.0.1` on an ephemeral port.
+bound to `127.0.0.1` on an ephemeral port. If that Chrome
+goes away (exits, crashes, or is closed), the next call starts a new one and
+answers `browser_restarted` (retryable): the old pages, snapshot uids, dialogs
+and recordings are gone, so call `list_pages` and `take_snapshot` again.
 
 The server speaks both eras of the MCP protocol: the 2026-07-28 revision
 (clients that probe with `server/discover`) and the earlier `initialize`

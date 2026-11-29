@@ -47,6 +47,24 @@
   refused as empty.
 - An error with no code came back as plain text, and a result that could
   not be encoded as a JSON-RPC error. Both are `internal_error`.
+- **After Chrome went away** (exited, crashed, closed), every call failed with
+  "cdp: connection closed" until the server restarted. The next call now
+  starts a new Chrome (or attaches again) and answers `browser_restarted`,
+  retryable, saying that the old pages, uids, dialogs and recordings are gone.
+- `emulate` checked a later argument only after applying the earlier ones (a
+  bad `viewport` after `colorScheme: "dark"` left the page dark), and
+  `type_text` refused a bad `submitKey` after typing the text. Every argument
+  is now checked before anything is applied.
+- A `fill_form` element without a `value` cleared the field. It is refused
+  (`""` still clears it).
+- `resize_page` declared its dimensions as numbers and refused `1.5` as "must
+  be a number"; it declares integers.
+- Every argument error now names the argument in `details.argument`
+  (`action`, `key`, `submitKey`, `format`, `colorScheme`, `networkConditions`,
+  `geolocation`, `viewport`, `extraHttpHeaders`, `state`, `filePath`,
+  `msgid`, `reqid`, …).
+- A second `screencast_start` on a recording page is `screencast_active`
+  (it was `invalid_arguments`).
 
 ### Dependencies
 

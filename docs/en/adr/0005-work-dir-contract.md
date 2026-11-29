@@ -44,7 +44,7 @@ organization ADR-021, the fleet-wide work-directory contract.
   and the error says so in one turn.
 - The temp-directory fallback is gone, and with it the path where a screenshot is
   taken successfully and cannot be opened.
-- `internal/workdir` is byte-identical to the copies in the rest of the fleet.
+- `internal/workdir` is byte-identical to the copies in the rest of the fleet. *(ADR-0007 moved the judgement to nlink-jp/pathguard and ADR-0010 the adapter to nlink-jp/mcptool's `workdir`; `internal/workdir` is gone.)*
 
 ## References
 

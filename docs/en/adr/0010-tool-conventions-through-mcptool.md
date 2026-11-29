@@ -44,12 +44,18 @@ Follow mcptool's migration policy (`docs/en/migration.md`, up to v0.1.6). The it
    | `resize_page` width or height 0 or below | `invalid_arguments` (both in one message) | `invalid_arguments` ("width must be a positive integer") | `argument: <name>` |
    | `fill_form` with an empty `elements` | `missing_argument` | `invalid_arguments` | `argument: "elements"` |
    | A `fill_form` element whose `uid` is empty or whitespace | Chrome found no element | `invalid_arguments` ("elements[0].uid is required") | `argument: "elements"` |
+   | A `fill_form` element with `value` left out (or `null`) | the field was silently cleared | `invalid_arguments` ("elements[0].value is required ("" clears the field)") | `argument: "elements"` |
    | `wait_for` with neither `text` nor `selector` | `missing_argument` | `missing_argument` (message unchanged) | `one_of: ["text","selector"]` |
    | `wait_for` with both | `invalid_arguments` | `invalid_arguments` (message unchanged) | `one_of: ["text","selector"]` |
    | `wait_for` with a whitespace-only `selector` | a syntax error in the page | `invalid_arguments` | `argument: "selector"` |
+   | A bad value (`action`, `key`, `submitKey`, `format`, `colorScheme`, `networkConditions`, `geolocation`, `viewport`, `extraHttpHeaders`, `state`, `filePath`, an evicted `msgid` or `reqid`) | `invalid_arguments` (no details) | `invalid_arguments` (message unchanged) | `argument: <name>` |
+   | `resize_page` width or height not an integer | the schema said number, the field read an integer ("must be a number" contradicted itself) | the schema says integer | `argument: <name>` |
+   | `screencast_start` again on a page that is recording | `invalid_arguments` | `screencast_active` (a state error) | none |
    | An unknown name, a name in another case, a wrong type | `invalid_arguments` (encoding/json's wording; a name in another case passed) | `invalid_arguments` (mcptool's `unknown argument "…"`, `argument "…" must be …`) | `argument: <name>` |
 
    `fill`'s `value` and `type_text`'s `text` take the empty string as a value (clear the field, type nothing). Only leaving them out is refused.
+
+   `emulate` and `type_text` check every argument before applying anything (see "Defects found").
 4. **work_dir (policy §2.4)**:
    - The resolver becomes `mcptool/workdir.New(pgwd.Options{Protected: m.protectedPlaces(), RequiredHint: …})`.
    - `RequiredHint` keeps today's sentence ("Results come back as paths, and a path you cannot open is worth nothing."). Not one character of `work_dir_required`'s message changes.
@@ -66,7 +72,7 @@ Follow mcptool's migration policy (`docs/en/migration.md`, up to v0.1.6). The it
    - The contract tests run over the real `tools/list` answer (`registeredTools`).
    - `tooltest.ProbeMatrix` and `tooltest.SchemaContract` run against the real tool table.
    - Every tool refuses an unknown name and a name in another case, by name, with nothing reaching Chrome.
-   - The 18 refusals made before Chrome is asked are compared whole (code, message, details).
+   - The 34 refusals made before Chrome is asked are compared whole (code, message, details).
    - The work_dir path: a call naming it only in `_meta` works there, the argument wins over `_meta`, and with neither the `work_dir_required` message is compared character for character.
    - So is that results arrive with `<`, `>` and `&` unescaped, that `serve` sets no `Workers` or `QueueDepth` (AST), and that mcptool's warnings reach stderr.
    - Before and after are compared with `mcpsnap` v0.1.6 (before: v0.11.0; after: the `dist/` binary; both with HOME cut off). `list_pages` is not called (it launches Chrome). Every one of the 98 calls sent is refused while its arguments are read, and Chrome is never launched.
@@ -92,6 +98,15 @@ These changes are one commit: all of them follow from replacing the shell with m
 - `list_pages` did not read its arguments and accepted unknown names. With `AddNoArgs`, mcptool refuses them.
 - A required string of whitespace only passed the check and reached Chrome. It is refused as empty.
 - An error with no code came back as plain text, and a result that could not be encoded as a JSON-RPC error. Both are `internal_error`.
+
+Found by the independent verification of this migration (present since v0.11.0, fixed in the same release):
+
+- **After the Chrome being driven exited, crashed or was closed, every call failed with "cdp: connection closed" until the server restarted.** The next call starts a new Chrome (or attaches again), forgets the old pages, uids, dialogs, file grants and recordings, and answers `browser_restarted`, retryable. The call that finds it does not succeed, so pages and uids the caller knew of are never silently taken to mean something else. The connection is an atomic pointer (frame acks, the Fetch guard and a recording's timer read it outside m.mu). The operator chose to include this in this release.
+- `emulate` checked a later argument only after applying the earlier ones (a bad `viewport` after `colorScheme: "dark"` was refused with the page left dark), and `type_text` refused a bad `submitKey` after typing the text. Both check every argument before applying anything.
+- A `fill_form` element with `value` left out silently cleared the field (mcptool does not check nested required). It is refused.
+- `resize_page`'s schema said number while it read an integer, refusing `1.5` as "must be a number". It says integer.
+- Many value errors had no `details.argument`. All have it.
+- A second `screencast_start` on a recording page was `invalid_arguments`. It is a state error: `screencast_active`.
 
 ## Consequences
 

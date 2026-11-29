@@ -77,6 +77,11 @@ docs/{en,ja}/               # RFP; en has no suffix, ja uses *.ja.md
   `--headless`); run it before any release.
 - The browser connects lazily on the first tool call — opening the server
   and tools/list must keep working without Chrome installed.
+- **A Chrome that went away is replaced on the next call** (`ensure`,
+  ADR-0010): the old pages, uids, dialogs, grants and recordings are dropped
+  (`dropBrowserLocked`) and that call answers `browser_restarted`. The
+  connection is `m.client` (an `atomic.Pointer`); read it with `m.conn()`,
+  never by holding a copy across calls.
 - **A launched Chrome outlives the call that launched it.** The protocol
   layer (nlink-jp/mcp, ADR-0009; served by mcptool, ADR-0010) cancels each call's ctx when the call
   returns, so `browser.Launch` starts Chrome with `exec.Command`, not

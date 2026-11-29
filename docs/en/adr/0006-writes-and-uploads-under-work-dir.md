@@ -97,7 +97,7 @@ superseded it the same day.
 - A `screencasts/` or `screenshots/` that is an **absolute** symlink, even one
   pointing inside `work_dir`, now fails with `workspace_failed`: `os.Root` refuses
   absolute links. A relative link inside `work_dir` works.
-- `internal/workdir` is unchanged; the rules live in `internal/tools/confine.go`.
+- `internal/workdir` is unchanged; the rules live in `internal/tools/confine.go`. *(ADR-0007 moved the judgement to nlink-jp/pathguard and ADR-0010 the adapter to nlink-jp/mcptool's `workdir`; `internal/workdir` is gone.)*
   Written files are now always mode `0644`.
 - **What this does not close.** Chrome is handed a path and opens the file later,
   so a file swapped for a link after the check is read as the link's target;

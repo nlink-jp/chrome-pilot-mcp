@@ -77,7 +77,7 @@ repository:
 ## Consequences
 
 - Modern-only clients reach it too; legacy clients are answered as before.
-- Tests run through the module's `client` (`internal/mcpserver`, `cmd`); a test against the three probe clients and
+- Tests run through the module's `client` (`internal/mcpserver`, `cmd`; since ADR-0010, mcptool's `tooltest`); a test against the three probe clients and
   a signal test were added. Unit tests still never touch Chrome; the manual end-to-end check with `--headless`
   stays as AGENTS.md describes it.
 

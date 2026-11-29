@@ -42,12 +42,18 @@ mcptool の移行の方針（`docs/ja/migration.ja.md`、v0.1.6 まで）に従�
    | `resize_page` の幅・高さが 0 以下 | `invalid_arguments`（2 つを 1 文で） | `invalid_arguments`（「width must be a positive integer」） | `argument: <名前>` |
    | `fill_form` の `elements` が空 | `missing_argument` | `invalid_arguments` | `argument: "elements"` |
    | `fill_form` の要素の `uid` が空・空白 | Chrome で要素が見つからない | `invalid_arguments`（「elements[0].uid is required」） | `argument: "elements"` |
+   | `fill_form` の要素の `value` を省いた（`null` も） | 欄を黙って空にしていた | `invalid_arguments`（「elements[0].value is required ("" clears the field)」） | `argument: "elements"` |
    | `wait_for` の `text`・`selector` がどちらも無い | `missing_argument` | `missing_argument`（文はいまのまま） | `one_of: ["text","selector"]` |
    | `wait_for` の 2 つが両方ある | `invalid_arguments` | `invalid_arguments`（文はいまのまま） | `one_of: ["text","selector"]` |
    | `wait_for` の `selector` が空白だけ | ページの中で構文の誤り | `invalid_arguments` | `argument: "selector"` |
+   | 値の誤り（`action`・`key`・`submitKey`・`format`・`colorScheme`・`networkConditions`・`geolocation`・`viewport`・`extraHttpHeaders`・`state`・`filePath`・消えた `msgid`・`reqid`） | `invalid_arguments`（details 無し） | `invalid_arguments`（文はいまのまま） | `argument: <名前>` |
+   | `resize_page` の幅・高さが整数でない | スキーマは number、読むのは整数（「must be a number」と食い違う） | スキーマを integer にする | `argument: <名前>` |
+   | 録画中のページでもう一度 `screencast_start` | `invalid_arguments` | `screencast_active`（状態の誤り） | 無し |
    | 未知の名前・大文字小文字の違う名前・型の誤り | `invalid_arguments`（encoding/json の文。大文字小文字の違いは通っていた） | `invalid_arguments`（mcptool の `unknown argument "…"`・`argument "…" must be …`） | `argument: <名前>` |
 
    `fill` の `value` と `type_text` の `text` は、空の文字列を値として受け取る（欄を空にする、何も打たない）。どちらも省いたときだけ断る。
+
+   `emulate` と `type_text` は、すべての引数を検めてから何かを適用する（下の「見つけた不具合」）。
 4. **work_dir（方針 §2.4）**:
    - リゾルバは `mcptool/workdir.New(pgwd.Options{Protected: m.protectedPlaces(), RequiredHint: …})` にする。
    - `RequiredHint` の文はいまのまま（「Results come back as paths, and a path you cannot open is worth nothing.」）。`work_dir_required` の文は一字も変わらない。
@@ -64,7 +70,7 @@ mcptool の移行の方針（`docs/ja/migration.ja.md`、v0.1.6 まで）に従�
    - 契約の試験は `tools/list` の本物の答えで回す（`registeredTools`）。
    - 本物のツールの表に対して、`tooltest.ProbeMatrix` と `tooltest.SchemaContract` を当てる。
    - 全ツールで、未知の名前と大文字小文字の違う名前を名前つきで断り、Chrome に何も届かないことを確かめる。
-   - Chrome に届く前の断り 18 通りを、答えの全体（コード・文・details）で比べる。
+   - Chrome に届く前の断り 34 通りを、答えの全体（コード・文・details）で比べる。
    - work_dir の経路: `_meta` だけで渡すと仕事をし、引数が `_meta` に勝ち、どちらも無ければ `work_dir_required` を一字一句比べる。
    - 結果が `<`・`>`・`&` を逃がさずに届くこと、`serve` が `Workers`・`QueueDepth` を設定しないこと（AST）、mcptool の警告が stderr に届くことも確かめる。
    - 移行の前後を `mcpsnap` v0.1.6 で比べる。前は v0.11.0、後は `dist/` のバイナリで、どちらも HOME を切り離して走らせた。`list_pages` は呼ばない（Chrome を起動する）。送る 98 の呼び出しはどれも読み取りで断られ、Chrome は起動しない。
@@ -90,6 +96,15 @@ mcptool の移行の方針（`docs/ja/migration.ja.md`、v0.1.6 まで）に従�
 - `list_pages` は引数を読まず、未知の名前を受け入れていた。`AddNoArgs` で mcptool が断る。
 - 必須の文字列が空白だけのとき、検査を通って Chrome まで届いていた。空と同じく断る。
 - コードを持たない誤りが平文で、書き出せない結果が JSON-RPC の誤りで返っていた。`internal_error` にした。
+
+この移行の独立検証で見つかったもの（v0.11.0 からあった。同じ版で直す）:
+
+- **操作していた Chrome が終わる・落ちる・閉じられると、サーバを起動し直すまで、すべての呼び出しが「cdp: connection closed」で失敗した。** 次の呼び出しで新しい Chrome を起動し（attach なら接続し直し）、古いページ・uid・ダイアログ・ファイルの許可・録画を捨てて、`browser_restarted`（再試行できる）で答える。知っていたページや uid に黙って別のものを当てないため、見つけた呼び出しは成功させない。接続は原子的なポインタにした（フレームの確認・Fetch の見張り・録画のタイマーが m.mu の外で読む）。利用者の判断で、この版に入れた。
+- `emulate` は、後ろの引数を、前の引数を適用した後で検めていた（`colorScheme: "dark"` の後の誤った `viewport` で、ページは暗いまま断られた）。`type_text` は、誤った `submitKey` を、文字を打った後で断っていた。どちらも、すべての引数を検めてから適用する。
+- `fill_form` の要素の `value` を省くと、欄を黙って空にしていた（mcptool は入れ子の必須を検めない）。断る。
+- `resize_page` のスキーマは number、読むのは整数で、`1.5` を「must be a number」で断っていた。integer にした。
+- 値の誤りの多くに `details.argument` が無かった。全部に付けた。
+- 録画中の二度目の `screencast_start` が `invalid_arguments` だった。状態の誤りなので `screencast_active` にした。
 
 ## Consequences
 

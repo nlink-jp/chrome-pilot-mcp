@@ -88,7 +88,7 @@ ADR-0005 は、ファイルを書くすべてのツールで `work_dir` を必�
 - **絶対パス**のシンボリックリンクである `screencasts/`・`screenshots/` は、
   `work_dir` の中を指していても `workspace_failed` で失敗するようになった。
   `os.Root` は絶対パスのリンクを拒むため。`work_dir` の中を指す相対パスのリンクは使える。
-- `internal/workdir` は変えていない。規則は `internal/tools/confine.go` に置く。
+- `internal/workdir` は変えていない。規則は `internal/tools/confine.go` に置く。*（ADR-0007 で判定は nlink-jp/pathguard に、ADR-0010 でアダプタは nlink-jp/mcptool の `workdir` に移った。`internal/workdir` はもう無い。）*
   書くファイルのモードは常に `0644` になった。
 - **これで塞がらないもの。** Chrome にはパスを渡し、Chrome が後でファイルを開くため、
   検査の後にファイルがリンクへすり替えられると、リンク先が読まれる。

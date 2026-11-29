@@ -183,6 +183,9 @@ chrome-pilot-mcp             # stdio で MCP を serve (MCP クライアント�
 
 Chrome は最初のツール呼び出し時に遅延起動されます。debugging ポートは
 `127.0.0.1` の ephemeral ポートに bind されます。
+その Chrome が終わる・落ちる・閉じられると、次の呼び出しで新しい Chrome を起動し、
+`browser_restarted`（再試行できる）で答えます。古いページ・スナップショットの uid・
+ダイアログ・録画は無くなるので、`list_pages` と `take_snapshot` からやり直してください。
 
 MCP の新旧両方の時代を話します。2026-07-28 版（`server/discover` で探る
 クライアント）と、それより前の `initialize` の握手（2025-11-25・2025-06-18・
