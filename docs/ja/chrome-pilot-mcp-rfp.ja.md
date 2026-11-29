@@ -78,6 +78,7 @@ CLI フラグのみ。config ファイル・環境変数なし (秘密情報を�
 - **言語は Go**: 単一バイナリ・クロスコンパイル・org の標準スタック。
   MCP サーバー骨格 (transport/jsonrpc/mcpserver/toolerr) は data-toolbox-mcp
   から移植する (org の新規 MCP scaffold 慣行)。
+  *（ADR-0009・ADR-0010 で、骨格は nlink-jp/mcp と nlink-jp/mcptool に置き換えた。）*
 - **依存ゼロ (stdlib のみ)**: サプライチェーンリスク排除がプロジェクトの
   存在理由であるため、Go 側でも外部 module を持たない。唯一 stdlib にない
   WebSocket クライアントは、CDP 用途 (localhost・平文・非圧縮) に限定した
@@ -105,7 +106,7 @@ CLI フラグのみ。config ファイル・環境変数なし (秘密情報を�
 ### Phase 1: Core
 
 - data-toolbox-mcp から MCP 骨格 4 パッケージ移植
-  (`internal/{transport,jsonrpc,mcpserver,toolerr}`)
+  (`internal/{transport,jsonrpc,mcpserver,toolerr}`。ADR-0009・0010 で置き換えた)
 - 自作 WebSocket クライアント (RFC 6455) + CDP クライアント層
   (call/event dispatch、target/session 管理)
 - Chrome launcher (専用 user-data-dir、headless 対応) / attach

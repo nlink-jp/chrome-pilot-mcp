@@ -19,7 +19,7 @@ ADR-0005 で `work_dir` の検証を、ADR-0006 で書き込みとアップロ�
 
 - `github.com/nlink-jp/pathguard` v0.2.0 を依存に加える。CLAUDE.md の依存の規則は「サードパーティのモジュールを
   持たない。この組織のモジュール（同じ規則を守るもの）は可」と言い換える（運用者の判断、2026-09-22）。
-- `internal/workdir` は薄いアダプタにする: `_meta` の取り出し、エラーの `toolerr` への写し、
+- `internal/workdir` は薄いアダプタにする*（ADR-0010 で置き換えた、2026-11-29: アダプタは nlink-jp/mcptool の `workdir` になった。守る場所と `(reason, why)` は同じ）*: `_meta` の取り出し、エラーの `toolerr` への写し、
   `NewResolverFor(places...)`（守る場所を自分で名指す）、`LocalPath` と `OutboundPath`（details.reason と文を返す）。
 - 守る場所は `Manager.protectedPlaces` の 1 つの一覧（このサーバー自身のディレクトリ、操作中の Chrome の
   プロファイル、一時ディレクトリの `chrome-pilot-mcp-profile-*` すべて、利用者自身の Chrome のプロファイル）で、

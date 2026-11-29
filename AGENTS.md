@@ -2,14 +2,15 @@
 
 ## Project summary
 
-Chrome automation MCP server in Go with no third-party dependencies (the two
-required modules, nlink-jp/pathguard and nlink-jp/mcp, are this
-organization's own).
+Chrome automation MCP server in Go with no third-party dependencies (the
+three required modules, nlink-jp/pathguard, nlink-jp/mcp and
+nlink-jp/mcptool, are this organization's own).
 Reimplements the core automation surface (27 tools) of
 ChromeDevTools/chrome-devtools-mcp by speaking CDP (Chrome DevTools Protocol)
 directly over WebSocket. Raison d'être: eliminate npm supply-chain risk —
 single static binary, no third-party module in `go.mod` (only
-nlink-jp/pathguard and nlink-jp/mcp, both standard library only), nothing
+nlink-jp/pathguard, nlink-jp/mcp and nlink-jp/mcptool, all standard library
+only), nothing
 downloaded at runtime.
 
 **Current stage: released (the version is in `git tag` and the CHANGELOG), 27/27 tools.** All tools verified E2E
@@ -41,10 +42,8 @@ make brew     # after package: render the formula into the local homebrew-tap
 
 ```
 main.go                     # calls cmd.Execute()
-cmd/root.go                 # stdlib flag CLI: serve (default), version/--version, flags
-internal/transport/         # holds stdin/stdout (framing is nlink-jp/mcp's)
-internal/mcpserver/         # thin layer over nlink-jp/mcp's server.ToolServer (both MCP eras; ADR-0009): RegisterTool, RawResult
-internal/toolerr/           # structured {code,message,details} tool errors
+cmd/root.go                 # stdlib flag CLI: serve (default), version/--version, flags; newServer + mcptool serve.Run (ADR-0010)
+internal/toolerr/           # the error codes only; the error is mcptool's {code,message,details} (ADR-0010)
 internal/config/            # config.toml: TOML subset parser + schema
 internal/ws/                # in-house RFC 6455 client (ws:// loopback only)
 internal/cdp/               # CDP client: id correlation, sessions, events
@@ -53,6 +52,7 @@ internal/tools/             # Manager (page/session state) + tool handlers
                             #   pages/debug/input/console/network/emulation/
                             #   screencast; collectors.go = passive event state
                             #   instructions.go = MCP `instructions` text
+                            #   register.go = mcptool.Add/AddNoArgs, closed(); args.go = blank/missing
 scripts/                    # codesign/notarize/brew (shared org scripts)
 docs/{en,ja}/               # RFP; en has no suffix, ja uses *.ja.md
 ```
@@ -78,12 +78,12 @@ docs/{en,ja}/               # RFP; en has no suffix, ja uses *.ja.md
 - The browser connects lazily on the first tool call — opening the server
   and tools/list must keep working without Chrome installed.
 - **A launched Chrome outlives the call that launched it.** The protocol
-  layer (nlink-jp/mcp, ADR-0009) cancels each call's ctx when the call
+  layer (nlink-jp/mcp, ADR-0009; served by mcptool, ADR-0010) cancels each call's ctx when the call
   returns, so `browser.Launch` starts Chrome with `exec.Command`, not
   `exec.CommandContext`: ctx bounds only the wait for the DevTools endpoint,
   and `Manager.Shutdown` → `Browser.Close` is the end. With the ctx, Chrome
   died after the first call (`TestALaunchedChromeOutlivesTheLaunchingCtx`).
-- **SIGINT and SIGTERM end `serve` through its ctx**, so the deferred
+- **SIGINT and SIGTERM end mcptool's `serve.Run` through its ctx**, so the deferred
   `Manager.Shutdown` closes a launched Chrome and removes its throwaway
   profile (measured with real Chrome: none left). Without a handler the
   signal ended the process and left both.
@@ -92,6 +92,15 @@ docs/{en,ja}/               # RFP; en has no suffix, ja uses *.ja.md
   `server/discover`; tests open the server with the module's `client` and
   run its three probe clients. An unknown tool is -32602 and a panic in a
   call -32603 — the module's rules.
+- **The tool conventions are nlink-jp/mcptool's** (ADR-0010, organization
+  ADR-031). mcptool decodes the arguments before a handler runs: an
+  undeclared name, a name in another case, a wrong type and a required
+  argument left out never reach one. A handler checks only a value that is
+  present but says nothing (`blank`, `missing` in args.go). The work_dir
+  resolver is `mcptool/workdir`; always get the directory with
+  `Manager.workDir` (it reads `_meta` too). Handler tests call through
+  `callTool` (strict decoding into the args struct) and read block results
+  with `blocksOf`; contract tests use the real `tools/list`.
 - Event collectors (collectors.go) run on the CDP read loop: they must
   never issue CDP calls or take m.mu — collector state has its own mutex.
   The screencast frame ack is the one CDP call triggered by an event; it

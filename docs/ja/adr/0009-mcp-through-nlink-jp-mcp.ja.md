@@ -20,7 +20,7 @@ ADR-0001 にある。Claude Code 2.1.311・gem-agent・lagent は、どれも両
 
 共通の方針（nlink-jp/mcp の `docs/ja/server-migration.ja.md`、v0.3.0）に従う。このリポに当てはまる項目は次のとおり。
 
-1. **外から見える形は変えない（方針 §2）。** `mcpserver.New(name, version, transport, logger)`・`RegisterTool`・
+1. **外から見える形は変えない（方針 §2）。** *（ADR-0010 で置き換えた、2026-11-29: `internal/mcpserver`・`internal/transport` は消え、ツールは nlink-jp/mcptool に登録する。）* `mcpserver.New(name, version, transport, logger)`・`RegisterTool`・
    `Tools`・`SetInstructions`・`RequestMeta`・`WithRequestMeta`・`RawResult`・`ContentBlock` を残し、足すものは
    無い。`Serve(ctx)` は、登録順に `AddTool` してから `ToolServer.Serve` を呼ぶ。ハンドラの値は、これまでと同じ形の
    結果に写す（`take_screenshot` の画像の block も含む）。`req.Meta` は ctx に載せる。
@@ -83,7 +83,7 @@ ADR-0001 にある。Claude Code 2.1.311・gem-agent・lagent は、どれも両
 
 | 案 | 採らない理由 |
 |---|---|
-| `mcpserver` を消し、ツールを直接モジュールに登録する | ツールと試験の登録の形がすべて変わる。薄い層を残せば、ツールは変わらない |
+| `mcpserver` を消し、ツールを直接モジュールに登録する | ツールと試験の登録の形がすべて変わる。薄い層を残せば、ツールは変わらない（後に ADR-0010 が nlink-jp/mcptool の上でそうした） |
 | Manager にサーバの寿命の ctx を渡して、その下で Chrome を起動する | サーバの取り消しで、Shutdown が閉じるよう頼む前に Chrome が SIGKILL される。終わりは、すでに `Browser.Close` が受け持っている |
 
 ## References

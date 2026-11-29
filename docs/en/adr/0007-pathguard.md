@@ -22,7 +22,7 @@ separates reads and writes (Local) from what leaves the machine (Outbound).
 - Depend on `github.com/nlink-jp/pathguard` v0.2.0. CLAUDE.md's dependency rule is reworded to "no
   third-party modules; modules of this organization, which hold the same rule, are allowed" (the
   operator's decision, 2026-09-22).
-- `internal/workdir` becomes a thin adapter: taking `_meta`, carrying errors onto `toolerr`,
+- `internal/workdir` becomes a thin adapter *(replaced by ADR-0010, 2026-11-29: the adapter is nlink-jp/mcptool's `workdir`, with the same places and the same `(reason, why)`)*: taking `_meta`, carrying errors onto `toolerr`,
   `NewResolverFor(places...)` (naming its own places), and `LocalPath` and `OutboundPath` (returning a
   details.reason and a sentence).
 - The protected places are one list, `Manager.protectedPlaces` — this server's own directory, the

@@ -80,6 +80,8 @@ handled).
 - **Go**: single binary, cross-compilation, the org's standard stack. The
   MCP server skeleton (transport/jsonrpc/mcpserver/toolerr) is ported from
   data-toolbox-mcp (the org's scaffold convention for new MCP servers).
+  *(ADR-0009 and ADR-0010 replaced the skeleton with nlink-jp/mcp and
+  nlink-jp/mcptool.)*
 - **Zero dependencies (stdlib only)**: supply-chain risk elimination is
   the project's raison d'être, so the Go side carries no external modules
   either. The only stdlib gap, a WebSocket client, is a minimal in-house
@@ -110,7 +112,7 @@ handled).
 ### Phase 1: Core
 
 - Port the 4 MCP skeleton packages from data-toolbox-mcp
-  (`internal/{transport,jsonrpc,mcpserver,toolerr}`)
+  (`internal/{transport,jsonrpc,mcpserver,toolerr}`; replaced by ADR-0009/0010)
 - In-house WebSocket client (RFC 6455) + CDP client layer (call/event
   dispatch, target/session management)
 - Chrome launcher (dedicated user-data-dir, headless support) / attach

@@ -21,7 +21,7 @@ ADR-030 §7) is recorded in asn-lookup's ADR-0001: Claude Code 2.1.311, gem-agen
 Follow the common policy (nlink-jp/mcp's `docs/en/server-migration.md`, v0.3.0), with these items for this
 repository:
 
-1. **The shape seen from outside stays (policy §2).** `mcpserver.New(name, version, transport, logger)`,
+1. **The shape seen from outside stays (policy §2).** *(Replaced by ADR-0010, 2026-11-29: `internal/mcpserver` and `internal/transport` are gone; the tools register on nlink-jp/mcptool.)* `mcpserver.New(name, version, transport, logger)`,
    `RegisterTool`, `Tools`, `SetInstructions`, `RequestMeta`, `WithRequestMeta`, `RawResult` and `ContentBlock` stay;
    nothing is added. `Serve(ctx)` calls `AddTool` in registration order, then `ToolServer.Serve`. A handler's value
    becomes the same content as before (`take_screenshot`'s image block included); `req.Meta` goes into the ctx.
@@ -85,7 +85,7 @@ repository:
 
 | Alternative | Why not |
 |---|---|
-| Drop `mcpserver` and register the tools on the module directly | Every tool's and test's registration would change; the thin layer leaves the tools unchanged |
+| Drop `mcpserver` and register the tools on the module directly | Every tool's and test's registration would change; the thin layer leaves the tools unchanged (ADR-0010 later did this, on nlink-jp/mcptool) |
 | Launch Chrome under a server-lifetime ctx passed into the Manager | A cancelled server would SIGKILL Chrome before Shutdown asks it to close; `Browser.Close` already owns the end |
 
 ## References
