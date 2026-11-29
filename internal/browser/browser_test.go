@@ -256,3 +256,28 @@ func TestLaunchGivesOnlyAThrowawayProfileTheMockKeychain(t *testing.T) {
 		})
 	}
 }
+
+// Close asks a launched Chrome to stop with SIGTERM before the grace runs
+// out: when the connection is what went away, Chrome still shuts down
+// cleanly and writes its profile instead of being killed 10 s later.
+func TestCloseSendsSIGTERMFirst(t *testing.T) {
+	dir := t.TempDir()
+	exe, mark := filepath.Join(dir, "fake-chrome"), filepath.Join(dir, "term")
+	script := "#!/bin/sh\ntrap 'echo term > " + mark + "; exit 0' TERM\n" +
+		"echo 'DevTools listening on ws://127.0.0.1:9/devtools/browser/x' >&2\nwhile :; do sleep 0.05; done\n"
+	if err := os.WriteFile(exe, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	br, err := Launch(context.Background(), Options{ExecutablePath: exe})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	br.Close()
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("Close took %v: it waited for the kill", d)
+	}
+	if b, _ := os.ReadFile(mark); string(b) != "term\n" {
+		t.Errorf("Chrome was not sent SIGTERM (mark %q)", b)
+	}
+}

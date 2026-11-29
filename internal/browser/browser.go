@@ -22,6 +22,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -372,6 +373,10 @@ func (b *Browser) Close() {
 			_ = b.cmd.Wait()
 			close(exited)
 		}()
+		// SIGTERM lets Chrome shut down cleanly (and write a persistent
+		// profile) when it was not asked to close over CDP — the connection
+		// may be the thing that is gone. One that already exited ignores it.
+		_ = b.cmd.Process.Signal(syscall.SIGTERM)
 		select {
 		case <-exited:
 		case <-time.After(closeGrace):
