@@ -140,7 +140,7 @@ brew install nlink-jp/tap/chrome-pilot-mcp
 から linux/amd64, linux/arm64, darwin/arm64, windows/amd64 のビルド済み
 バイナリを取得してください。
 
-ソースからビルドする場合(Go 1.25+):
+ソースからビルドする場合(Go 1.27.5+):
 
 ```sh
 git clone https://github.com/nlink-jp/chrome-pilot-mcp

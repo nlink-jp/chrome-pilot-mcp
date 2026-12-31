@@ -149,7 +149,7 @@ Or grab a prebuilt binary for linux/amd64, linux/arm64, darwin/arm64, or
 windows/amd64 from the
 [releases page](https://github.com/nlink-jp/chrome-pilot-mcp/releases).
 
-To build from source (Go 1.25+):
+To build from source (Go 1.27.5+):
 
 ```sh
 git clone https://github.com/nlink-jp/chrome-pilot-mcp
